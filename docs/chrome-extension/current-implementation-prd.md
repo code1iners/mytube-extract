@@ -8,11 +8,11 @@ MyTube Extract API 서버는 URL 또는 YouTube 영상 ID를 기반으로 오디
 
 ## Solution
 
-Chrome 확장 프로그램은 WXT + React + TypeScript Popup과 MV3 Background, YouTube unlisted Overlay script로 구현되어 있다. Popup과 Overlay는 Background에 job 생성을 요청하고, Background가 상태 조회·재시작 복구·완료 파일 다운로드를 소유한다. Popup은 글자를 최소화한 A안("무대")으로 구성한다. 첫 화면은 현재 영상을 16:9 썸네일로 보여 주는 무대, 파일명을 겸하는 제목 줄, 형식 아이콘 두 칸, 품질 막대 세 개, 추출 버튼, 최근 요청 썸네일 줄이다. 진행은 썸네일 바깥을 두르는 숫자 없는 진행 테두리로 보여 주고, 최근 요청 목록과 설정은 Popup 안의 별도 화면(`recent`, `settings`)으로 연다. 권한을 허용한 사용자는 일반 YouTube 영상 카드의 썸네일에서 형식 아이콘과 품질 막대로 같은 job 흐름을 바로 시작하고, 그 카드 위에서 대기·처리·완료·실패 상태를 볼 수 있다.
+Chrome 확장 프로그램은 WXT + React + TypeScript Popup과 MV3 Background, YouTube unlisted Overlay script로 구현되어 있다. Popup과 Overlay는 Background에 job 생성을 요청하고, Background가 상태 조회·재시작 복구·완료 파일 다운로드를 소유한다. Popup은 글자를 최소화한 A안("무대")으로 구성한다. 첫 화면은 현재 영상을 16:9 썸네일로 보여 주는 무대, 파일명을 겸하는 제목 줄, 형식 아이콘 두 칸, 품질 막대 세 개, 추출 버튼, 최근 요청 썸네일 줄이다. 진행은 썸네일 바깥을 두르는 숫자 없는 진행 테두리로 보여 주고, 최근 요청 목록과 설정은 Popup 안의 별도 화면(`recent`, `settings`)으로 연다. 헤더의 돋보기는 Popup 전체를 검색 화면(`search`)으로 바꿔, YouTube 영상을 찾고 결과에서 바로 요청하거나 무대에 올려 조건을 확인한 뒤 요청하게 한다. 권한을 허용한 사용자는 일반 YouTube 영상 카드의 썸네일에서 형식 아이콘과 품질 막대로 같은 job 흐름을 바로 시작하고, 그 카드 위에서 대기·처리·완료·실패 상태를 볼 수 있다.
 
 화면 계약은 `docs/DESIGN.md`의 "Chrome popup·Overlay 최소 UI 계약"을, 결정의 원본은 `.scratch/chrome-extension-visual-minimal-ui/spec.md`를 따른다.
 
-API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint별 상세 계약은 `docs/server/endpoints/*`를 기준으로 소비하며, 이번 범위에서는 서버 엔드포인트나 응답 계약을 변경하지 않는다.
+API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint별 상세 계약은 `docs/server/endpoints/*`를 기준으로 소비하며, 이번 범위에서는 서버 엔드포인트와 응답 필드·형식을 바꾸지 않는다. 다만 `progress`는 처리 중 실제로 받은 양을 뜻하므로(`docs/server/endpoints/get-downloads-job-id.md`) 확장은 그 값으로 진행을 보인다.
 
 ## User Stories
 
@@ -32,6 +32,10 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 14. 썸네일에서 추출한 사용자로서, 나는 그 썸네일 위에 대기·처리 링, 완료 체크, 실패 다시 시도 배지가 남기를 원한다. 그래서 페이지를 떠나지 않고 그 영상이 어떻게 됐는지 알 수 있다.
 15. 진행을 확인하는 사용자로서, 나는 썸네일 테두리가 실제로 받은 만큼 차오르고 값을 모르는 동안은 짧은 선이 도는 것을 보고 싶다. 그래서 얼마나 남았는지 짐작하고 멈춘 것으로 오해하지 않는다.
 16. 최근 요청을 확인하는 사용자로서, 나는 표시 없는 썸네일 줄과 상태를 글자로 보여 주는 펼친 목록에서 다시 다운로드·다시 요청을 하고 싶다. 실패한 요청은 이 목록에 보이지 않고, 실패 이유는 무대와 Chrome 알림으로 알린다. 그래서 같은 조건을 다시 입력하지 않는다.
+17. 영상을 찾아 받으려는 사용자로서, 나는 헤더 돋보기로 검색 화면을 열고 Enter로 검색해 썸네일·제목·채널·조회수·올린 시기·영상 길이로 일반 영상만 고르고 싶다. 그래서 YouTube에 들어가지 않고 영상을 찾는다. 검색칸에 영상 주소를 넣으면 검색하지 않고 그 영상이 무대에 오른다.
+18. 처음 검색하는 사용자로서, 나는 Chrome 확인 창이 뜨기 전에 YouTube 접근이 필요한 이유를 읽고 `허용하고 검색`을 눌러 입력한 검색어로 바로 검색하고 싶다. 권한을 거부하거나 취소해도 주소 붙여넣기와 추출은 계속 쓸 수 있고, 검색 권한만 허용해도 썸네일 버튼은 켜지지 않는다.
+19. 결과를 고르는 사용자로서, 나는 결과 위에서 한 번 고른 형식·품질(무대와 같은 저장값)로 결과의 다운로드 버튼을 눌러 바로 요청하고, 썸네일이나 제목을 눌러 무대에 올려 파일명을 바꾼 뒤 요청하고 싶다. 같은 영상이 진행 중이면 그 결과의 버튼은 사라지고 다른 결과는 이어서 요청할 수 있으며, 끝나면 `완료`가 적히고 버튼이 돌아온다.
+20. 검색이 막힌 사용자로서, 나는 결과 없음과 검색 실패(네트워크·페이지 읽기)를 서로 다른 문구로 보고 `다시 시도`나 `YouTube에서 검색`을 고르고 싶다. 마지막 검색은 브라우저를 끌 때까지 남아 YouTube 영상 탭이 아닌 곳에서 Popup을 열면 다시 보인다.
 
 ## Implementation Decisions
 
@@ -59,7 +63,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - Popup은 직접 URL, 사용자 지정 파일명, 서버 오류 복구, 최근 요청 재실행의 기본 진입점으로 계속 유지한다.
 - 확장 job 표현은 API 응답의 `sourceUrl`과 요청 영상 제목을 보존하고, 영상 ID는 `sourceUrl`에서 도출한다. 이 값이 없는 예전 저장 job은 썸네일 대신 중립 배경과 형식 아이콘을 보여 준다.
 - 현재 서버 CORS는 no-origin 요청과 운영 web origin, local 개발 origin만 허용한다. 고정 extension ID 기반 `chrome-extension://...` origin 허용은 별도 후속 범위로 둔다.
-- Chrome Web Store 배포, 계정, 전체 다운로드 이력, 백분율 진행률 조회는 이번 문서 범위에 포함하지 않는다. 최근 5건의 job 상태 표시는 포함한다.
+- Chrome Web Store 배포, 계정, 전체 다운로드 이력, 퍼센트 숫자·남은 시간으로 보이는 진행률 표시는 이번 문서 범위에 포함하지 않는다. 최근 5건의 job 상태 표시는 포함한다.
 
 ## Testing Decisions
 
@@ -72,6 +76,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - 비디오 모드가 선택되면 `POST /downloads` body에 비디오 type과 선택한 resolution이 전달되는지 검증한다.
 - `filename`은 job 생성 요청에 포함하지 않고 완료 파일을 Chrome에 저장할 때 local filename으로 전달되는지, storage에 저장되지 않고 원본이 바뀌면 비워지는지 검증한다.
 - 제출 후 무대 단계가 서버 확인 → 대기 → 처리 → 완료 → 준비 순서로 바뀌고, job 실패와 서버 연결 실패를 구분하며, 다른 영상의 job은 무대에 영향을 주지 않는지 검증한다.
+- Popup 검색: 저장해 둔 결과 페이지에서 일반 영상만 읽고(라이브·쇼츠·중복 제외, 빠진 값은 그 값만 비움), 결과 없음과 페이지 구조 변경·네트워크 실패를 구분하며, 쿠키를 보내지 않는지 YouTube 검색 adapter 단위 테스트로 검증한다. Popup model 통합 테스트는 권한 안내와 이어서 검색, 늦은 응답 폐기, 영상 주소 입력, 결과에서 요청·무대로 올리기, 진행·실패·다시 시도 도출, 마지막 검색의 복원을 검증한다. 썸네일 버튼 설정은 권한과 분리해 기존 설치 이관, 검색 권한만 있을 때 주입하지 않음, 꺼도 권한 유지를 검증한다.
 - 최근 요청의 다시 다운로드·다시 요청, 실패한 요청의 숨김, 다시 시도 가능 여부에 따른 무대 잠금과 알림 버튼 유무, 그리고 썸네일 버튼 권한 켜기·끄기·거부 전이를 검증한다.
 - 저장된 `bitrate`/`resolution` 값이 고정 선택지를 벗어나면 각 모드 기본값(`192`/`720`)으로 대체되는지 검증한다.
 - Popup과 Overlay message가 mode에 맞지 않는 품질 조합을 거부하는지 검증한다.
@@ -90,7 +95,8 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 
 - MyTube Extract API 서버 엔드포인트 변경
 - API 서버 인증, 사용자 계정, 권한 관리
-- 백분율 다운로드 진행률 조회와 표시
+- 진행률의 퍼센트 숫자와 남은 시간 표시(진행은 썸네일 테두리로만 보인다)
+- Web 앱의 YouTube 공개 영상 검색, 검색 결과 이어 받기, 검색 기록 목록
 - 진행 중인 요청 취소
 - Popup 검색 결과 밖의 영상 길이 표시
 - 전체 다운로드 이력 저장
@@ -100,12 +106,12 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - 입력 URL 저장 또는 최근 URL 목록
 - shared package 도입
 - YouTube Shorts 지원
-- 썸네일 기능의 백분율 진행률, Web Store 배포 자동화, 텔레메트리
+- 썸네일 Overlay의 퍼센트 진행률 표시, Web Store 배포 자동화, 텔레메트리
 - 데스크톱 알림의 모양과 동작 변경
 
 ## Further Notes
 
-현재 `apps/chrome-extension`은 무대 Popup과 YouTube 일반 영상 카드 Overlay를 함께 제공한다. Job 상태·재시작 복구·최근 5건 목록·Overlay 카드 진행 표시는 현재 범위이며, 백분율 진행률, Shorts, Chrome Web Store 배포 자동화, 전체 다운로드 이력은 후속 범위다.
+현재 `apps/chrome-extension`은 무대 Popup과 YouTube 일반 영상 카드 Overlay를 함께 제공한다. Popup 검색, 실제 받은 양을 따르는 진행 테두리, Job 상태·재시작 복구·최근 5건 목록·Overlay 카드 진행 표시는 현재 범위이며, 진행률의 퍼센트 숫자·남은 시간 표시, Shorts, Chrome Web Store 배포 자동화, 전체 다운로드 이력은 후속 범위다.
 
 ### 결정 이력
 

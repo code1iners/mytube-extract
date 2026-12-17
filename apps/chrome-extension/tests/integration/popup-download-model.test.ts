@@ -2255,6 +2255,28 @@ describe('popup search', () => {
       expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
     });
 
+    it('keeps pasting an address and requesting from the stage after the user refuses the access', async () => {
+      /** 권한 요청을 거부하는 Popup model dependency. */
+      const dependencies = createDependencies({ youtubeOverlay: { requestPermission: vi.fn().mockResolvedValue(false) } });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess('토마토 파스타');
+
+      expect(model.getSnapshot().search).toEqual({ query: '토마토 파스타', state: { kind: 'permission' } });
+
+      await model.submitSearch('https://youtu.be/abc123_DEF0');
+
+      expect(model.getSnapshot()).toMatchObject({ canDownload: true, stageSource: { videoId: 'abc123_DEF0' }, view: 'main' });
+
+      await model.submitDownload();
+
+      expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(1);
+      expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
+    });
+
     it('asks Chrome once while the answer is pending and then searches the latest query', async () => {
       /** 권한 창에 답하는 함수. */
       let answer: (granted: boolean) => void = () => {};

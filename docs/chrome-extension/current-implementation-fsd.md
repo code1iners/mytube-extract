@@ -301,6 +301,6 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 - 고정 extension ID 기반 CORS 허용
 - Chrome Web Store 배포 자동화
 - shared package로 API client 또는 URL builder 추출
-- 실제 다운로드 진행률 표시
+- 진행률의 퍼센트 숫자·남은 시간 표시(진행은 Popup 썸네일 테두리로만 보인다)
 - 입력 URL 저장 또는 최근 URL 목록
 - YouTube Shorts Overlay 지원
