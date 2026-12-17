@@ -1379,6 +1379,73 @@ describe('popup stage progress and problems', () => {
     });
   });
 
+  it('keeps retry available on the stage for a failure that may succeed next time', async () => {
+    const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob: vi.fn().mockResolvedValue(createJob({ status: 'queued' })) } });
+
+    await model.initialize();
+    await model.submitDownload();
+    pushJobs([createJob({ errorCode: 'EXTRACTION_FAILED', message: '추출하지 못했어요.', status: 'failed' })]);
+
+    expect(model.getSnapshot()).toMatchObject({ canDownload: true, stagePhase: 'failed', stageRetryable: true });
+  });
+
+  it('keeps retry available after the server could not be reached', async () => {
+    const { model } = createStageModel({
+      downloadJobs: { submitJob: vi.fn().mockRejectedValue(new DownloadJobSubmitError('unreachable', '서버에 연결할 수 없어요.')) },
+    });
+
+    await model.initialize();
+    await model.submitDownload();
+
+    expect(model.getSnapshot()).toMatchObject({ canDownload: true, stagePhase: 'unreachable', stageRetryable: true });
+  });
+
+  it.each(['VIDEO_TOO_LARGE', 'YOUTUBE_AUTH_REQUIRED', 'YOUTUBE_FORMAT_UNAVAILABLE', 'INVALID_URL'] as const)(
+    'locks the extract button on a %s failure and keeps the reason until the format or quality changes',
+    async (errorCode) => {
+      const submitJob = vi.fn().mockResolvedValue(createJob({ status: 'queued' }));
+      const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob } });
+
+      await model.initialize();
+      await model.submitDownload();
+      pushJobs([createJob({ displayStatus: 'failed', errorCode, message: '이유 한 줄', status: 'failed' })]);
+
+      expect(model.getSnapshot()).toMatchObject({
+        canDownload: false,
+        stagePhase: 'failed',
+        stageRetryable: false,
+        status: { kind: 'download-failed', message: '이유 한 줄' },
+      });
+
+      // 같은 조건의 요청은 막고, 파일명만 고쳐서는 풀리지 않는다.
+      await model.submitDownload();
+      await model.updateOption('filename', '다른 이름');
+
+      expect(submitJob).toHaveBeenCalledTimes(1);
+      expect(model.getSnapshot()).toMatchObject({ canDownload: false, stagePhase: 'failed' });
+
+      await model.updateOption('bitrate', '128');
+
+      expect(model.getSnapshot()).toMatchObject({ canDownload: true, stagePhase: 'idle', stageRetryable: true });
+
+      await model.submitDownload();
+
+      expect(submitJob).toHaveBeenCalledTimes(2);
+      expect(submitJob.mock.calls[1]?.[0]).toMatchObject({ quality: '128' });
+    },
+  );
+
+  it('unlocks a too-large failure when the format is changed', async () => {
+    const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob: vi.fn().mockResolvedValue(createJob({ status: 'queued' })) } });
+
+    await model.initialize();
+    await model.submitDownload();
+    pushJobs([createJob({ errorCode: 'VIDEO_TOO_LARGE', status: 'failed' })]);
+    await model.updateOption('mode', 'video');
+
+    expect(model.getSnapshot()).toMatchObject({ canDownload: true, stagePhase: 'idle' });
+  });
+
   it('clears a failure once the user changes the request conditions', async () => {
     const { model } = createStageModel({
       downloadJobs: {
@@ -1667,7 +1734,7 @@ describe('popup recent requests', () => {
     vi.useRealTimers();
   });
 
-  it('derives the badge and the single action of each recent request from the job state and expiry', async () => {
+  it('derives the badge and the single action of each recent request from the job state and expiry, leaving failed requests out', async () => {
     const { model } = createStageModel({
       downloadJobs: {
         getJobs: vi.fn().mockResolvedValue([
@@ -1688,7 +1755,6 @@ describe('popup recent requests', () => {
       { action: null, jobId: 'job-queued', state: 'queued', stateLabel: '대기 중' },
       { action: null, jobId: 'job-processing', state: 'processing', stateLabel: '처리 중' },
       { action: 'redownload', jobId: 'job-completed', state: 'completed', stateLabel: '완료' },
-      { action: 'retry', jobId: 'job-failed', state: 'failed', stateLabel: '실패' },
       { action: 'rerequest', jobId: 'job-expired-server', state: 'expired', stateLabel: '만료됨' },
       { action: 'rerequest', jobId: 'job-expired-local', state: 'expired', stateLabel: '만료됨' },
     ]);
@@ -1701,10 +1767,26 @@ describe('popup recent requests', () => {
     });
     // 제목을 모르는 job은 영상 ID를 제목 자리에 쓴다.
     expect(model.getSnapshot().recentRequests[1].title).toBe('abc123_DEF0');
+    // 실패한 요청은 저장 목록에는 남지만 최근 요청에는 나오지 않는다.
+    expect(model.getSnapshot().jobs.map((job) => job.jobId)).toContain('job-failed');
+  });
+
+  it('shows no recent requests at all when every stored job failed', async () => {
+    const { model } = createStageModel({
+      downloadJobs: {
+        getJobs: vi.fn().mockResolvedValue([
+          createJob({ displayStatus: 'failed', errorCode: 'EXTRACTION_FAILED', jobId: 'job-a', status: 'failed' }),
+          createJob({ createdAt: '2026-06-24T05:31:00.000Z', displayStatus: 'failed', errorCode: 'VIDEO_TOO_LARGE', jobId: 'job-b', status: 'failed' }),
+        ]),
+      },
+    });
+
+    await model.initialize();
+
+    expect(model.getSnapshot().recentRequests).toEqual([]);
   });
 
   it.each([
-    ['failed', createJob({ displayStatus: 'failed', jobId: 'job-old', quality: '720', sourceUrl: OTHER_VIDEO_URL, status: 'failed', title: '다른 영상/라이브', type: 'video' })],
     ['expired', createCompletedJob({ displayStatus: 'expired', jobId: 'job-old', quality: '720', sourceUrl: OTHER_VIDEO_URL, title: '다른 영상/라이브', type: 'video' })],
   ])('resubmits a %s request with the source, format and quality of its job and the default filename', async (_state, job) => {
     /** 재제출로 새로 생긴 job. */
@@ -1782,14 +1864,14 @@ describe('popup recent requests', () => {
     const deferred = createDeferredSubmit();
     const { model } = createStageModel({
       downloadJobs: {
-        getJobs: vi.fn().mockResolvedValue([createJob({ displayStatus: 'failed', status: 'failed' })]),
+        getJobs: vi.fn().mockResolvedValue([createCompletedJob({ displayStatus: 'expired' })]),
         submitJob: deferred.submitJob,
       },
     });
 
     await model.initialize();
 
-    /** 진행 중인 다시 시도. */
+    /** 진행 중인 다시 요청. */
     const running = model.runRecentRequestAction('job-1');
 
     expect(model.getSnapshot().recentRequests[0].pending).toBe(true);
@@ -1822,7 +1904,7 @@ describe('popup recent requests', () => {
     const { model } = createStageModel({
       downloadJobs: {
         getJobs: vi.fn().mockResolvedValue([
-          createJob({ displayStatus: 'failed', jobId: 'job-old-failed', sourceUrl: null, status: 'failed', type: 'video' }),
+          createCompletedJob({ displayStatus: 'expired', jobId: 'job-old-expired', sourceUrl: null, type: 'video' }),
           createCompletedJob({ jobId: 'job-old-completed', sourceUrl: null }),
         ]),
       },
@@ -1831,8 +1913,8 @@ describe('popup recent requests', () => {
     await model.initialize();
 
     expect(model.getSnapshot().recentRequests).toMatchObject([
-      // 다시 보낼 원본이 없으면 다시 시도할 수 없다. 썸네일 대신 형식으로 그린다.
-      { action: null, jobId: 'job-old-failed', mode: 'video', state: 'failed', thumbnailUrl: null, title: '비디오 MP4', videoId: null },
+      // 다시 보낼 원본이 없으면 다시 요청할 수 없다. 썸네일 대신 형식으로 그린다.
+      { action: null, jobId: 'job-old-expired', mode: 'video', state: 'expired', thumbnailUrl: null, title: '비디오 MP4', videoId: null },
       // 완료 파일 주소는 남아 있어 다시 내려받을 수 있다.
       { action: 'redownload', jobId: 'job-old-completed', mode: 'audio', state: 'completed', thumbnailUrl: null, title: '오디오 MP3', videoId: null },
     ]);
@@ -1876,14 +1958,14 @@ describe('popup recent requests', () => {
       downloadJobs: {
         getJobs: vi.fn().mockResolvedValue([
           createJob({ createdAt: '2026-06-24T06:00:00.000Z', jobId: 'job-new', status: 'processing', displayStatus: 'processing' }),
-          createJob({ displayStatus: 'failed', jobId: 'job-old', status: 'failed' }),
+          createCompletedJob({ displayStatus: 'expired', jobId: 'job-old' }),
         ]),
       },
     });
 
     await model.initialize();
 
-    expect(model.getSnapshot().recentRequests[1]).toMatchObject({ action: 'retry', locked: true });
+    expect(model.getSnapshot().recentRequests[1]).toMatchObject({ action: 'rerequest', locked: true });
 
     await model.runRecentRequestAction('job-old');
 

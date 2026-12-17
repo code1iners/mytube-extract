@@ -17,6 +17,7 @@ import {
   type DownloadQuality,
   findLatestVideoJob,
   getDownloadJobVideoId,
+  isRetryableDownloadFailure,
   sortDownloadJobsNewestFirst,
 } from '../../domain/download-job/download-job';
 import {
@@ -119,6 +120,8 @@ export type PopupDownloadSnapshot = {
   stagePhase: StagePhase;
   /** 무대 아래 제목 줄에 보일 저장 파일명(확장자 제외). 편집값을 정리한 값이고, 없으면 기본 이름이다. 무대 영상이 없으면 빈 문자열이다. */
   stageFilename: string;
+  /** 무대의 실패를 같은 조건으로 다시 시도할 수 있는지 여부. 실패가 없거나 다시 시도할 만한 실패면 true이고, 다시 해도 실패할 이유면 false다. */
+  stageRetryable: boolean;
   /** 지금 형식으로 저장될 파일의 확장자. */
   fileExtension: FileExtension;
   /** YouTube 썸네일 Overlay 상태. */
@@ -168,6 +171,7 @@ const INITIAL_SNAPSHOT: PopupDownloadSnapshot = {
   stageSource: { kind: 'empty' },
   stagePhase: 'idle',
   stageFilename: '',
+  stageRetryable: true,
   fileExtension: 'mp3',
   youtubeOverlay: createYoutubeOverlaySnapshot('checking'),
   retentionDays: DEFAULT_RETENTION_DAYS,
@@ -206,6 +210,8 @@ type StageProgress = {
   failureMessage: string | null;
   /** 단계의 근거가 된 무대 영상의 최신 job. job과 무관한 단계면 null이다. */
   job: DownloadJob | null;
+  /** 실패 단계일 때 같은 조건으로 다시 시도할 수 있는지 여부. job 없이 끝난 제출 실패는 원인을 알 수 없어 다시 시도할 수 있다. */
+  retryable: boolean;
 };
 
 /** 아직 끝나지 않은 job인지 확인한다. */
@@ -279,26 +285,26 @@ export function createPopupDownloadModel(
     jobs: readonly DownloadJob[],
   ): StageProgress {
     if (!stageVideoId) {
-      return { failureMessage: null, job: null, phase: 'idle' };
+      return { failureMessage: null, job: null, phase: 'idle', retryable: true };
     }
 
     if (submittingVideoIds.has(stageVideoId)) {
-      return { failureMessage: null, job: null, phase: 'checking' };
+      return { failureMessage: null, job: null, phase: 'checking', retryable: true };
     }
 
     /** 무대 영상의 최신 job. 목록은 최신순이다. */
     const job = findLatestVideoJob(jobs, stageVideoId);
 
     if (submitFailure?.videoId === stageVideoId && submitFailure.latestJobId === (job?.jobId ?? null)) {
-      return { failureMessage: submitFailure.message, job: null, phase: submitFailure.phase };
+      return { failureMessage: submitFailure.message, job: null, phase: submitFailure.phase, retryable: true };
     }
 
     if (!job) {
-      return { failureMessage: null, job: null, phase: 'idle' };
+      return { failureMessage: null, job: null, phase: 'idle', retryable: true };
     }
 
-    if (job.status === 'queued') return { failureMessage: null, job, phase: 'queued' };
-    if (job.status === 'processing') return { failureMessage: null, job, phase: 'processing' };
+    if (job.status === 'queued') return { failureMessage: null, job, phase: 'queued', retryable: true };
+    if (job.status === 'processing') return { failureMessage: null, job, phase: 'processing', retryable: true };
 
     // Popup을 열기 전에 이미 끝난 job이나 표시를 걷어 낸 job은 무대에 다시 띄우지 않는다.
     if (
@@ -306,12 +312,17 @@ export function createPopupDownloadModel(
       acknowledgedJobIds.has(job.jobId) ||
       job.displayStatus === 'expired'
     ) {
-      return { failureMessage: null, job, phase: 'idle' };
+      return { failureMessage: null, job, phase: 'idle', retryable: true };
     }
 
     return job.status === 'completed'
-      ? { failureMessage: null, job, phase: 'done' }
-      : { failureMessage: job.message, job, phase: 'failed' };
+      ? { failureMessage: null, job, phase: 'done', retryable: true }
+      : {
+          failureMessage: job.message,
+          job,
+          phase: 'failed',
+          retryable: isRetryableDownloadFailure(job.errorCode),
+        };
   }
 
   /** 원본 주소와 API 주소가 제출 가능한 값인지 확인한다. */
@@ -384,7 +395,9 @@ export function createPopupDownloadModel(
       canDownload:
         stageVideoId !== null &&
         isSubmittableSource(base.options) &&
-        !isStagePhaseBusy(progress.phase),
+        !isStagePhaseBusy(progress.phase) &&
+        // 다시 해도 실패할 이유면 형식이나 품질을 바꿔 실패 표시가 걷힐 때까지 같은 조건의 요청을 막는다.
+        progress.retryable,
       downloading: base.jobs.some(isUnsettledJob),
       retentionDays: base.jobs[0]?.retentionDays ?? DEFAULT_RETENTION_DAYS,
       fileExtension: getFileExtension(base.options.mode),
@@ -399,6 +412,7 @@ export function createPopupDownloadModel(
         getFileExtension(base.options.mode),
       ),
       stagePhase: progress.phase,
+      stageRetryable: progress.retryable,
       stageSource,
       status: derivePopupStatus(stageSource, progress),
       submitting: stageVideoId !== null && submittingVideoIds.has(stageVideoId),
@@ -683,8 +697,12 @@ export function createPopupDownloadModel(
       }
 
       hasUserInteracted = true;
-      // 조건이 바뀌면 이전 실패·완료 표시는 더 이상 이 요청의 결과가 아니다.
-      dismissStageResult();
+
+      // 파일명은 요청 조건이 아니므로 다시 해도 실패할 이유의 잠금을 풀지 않는다.
+      if (!(key === 'filename' && !snapshot.stageRetryable)) {
+        // 조건이 바뀌면 이전 실패·완료 표시는 더 이상 이 요청의 결과가 아니다.
+        dismissStageResult();
+      }
       optionsSaveFailed = false;
 
       /** 변경된 다운로드 옵션. */

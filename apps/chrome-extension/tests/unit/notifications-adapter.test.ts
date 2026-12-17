@@ -12,9 +12,9 @@ function createJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
     createdAt: '2026-06-24T05:32:00.000Z',
     displayStatus: 'failed',
     downloadUrl: null,
-    errorCode: 'YOUTUBE_AUTH_REQUIRED',
+    errorCode: 'EXTRACTION_FAILED',
     jobId: 'job-1',
-    message: '로그인이 필요한 영상입니다.',
+    message: '추출하지 못했어요.',
     progress: null,
     quality: '192',
     retentionDays: 7,
@@ -98,6 +98,7 @@ function createChromeApi({
 
   return {
     chromeApi,
+    storageState,
     clickButton(notificationId: string, buttonIndex: number) {
       buttonListener?.(notificationId, buttonIndex);
     },
@@ -152,7 +153,7 @@ describe('Chrome download notifications adapter', () => {
       {
         buttons: [{ title: '다시 시도' }],
         iconUrl: 'chrome-extension://test/icon-128.png',
-        message: '로그인이 필요한 영상입니다.',
+        message: '추출하지 못했어요.',
         title: '다운로드 실패',
         type: 'basic',
       },
@@ -166,6 +167,57 @@ describe('Chrome download notifications adapter', () => {
     expect(retry).toHaveBeenCalledTimes(1);
     expect(retry).toHaveBeenCalledWith(retryInput);
   });
+
+  it.each(['VIDEO_TOO_LARGE', 'YOUTUBE_AUTH_REQUIRED', 'YOUTUBE_FORMAT_UNAVAILABLE', 'INVALID_URL'] as const)(
+    'shows the %s reason without a retry button and stores no retry input',
+    async (errorCode) => {
+      /** 테스트용 Chrome API. */
+      const chrome = createChromeApi();
+      /** 재시도 입력 listener. */
+      const retry = vi.fn();
+      /** 알림 adapter. */
+      const adapter = createDownloadNotificationsAdapter(chrome.chromeApi);
+
+      adapter.subscribeRetry(retry);
+      await adapter.showFailed(createJob({ errorCode, message: '이유 한 줄' }), {
+        apiBaseUrl: 'http://127.0.0.1:3030',
+        quality: '192',
+        sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0',
+        type: 'audio',
+      });
+
+      /** 알림에 전달된 표시 옵션. */
+      const options = vi.mocked(chrome.chromeApi.notifications.create).mock.calls[0][1] as unknown as { buttons?: unknown; message: string };
+
+      expect(options.message).toBe('이유 한 줄');
+      expect(options.buttons).toBeUndefined();
+      expect(chrome.storageState.retryInputs).toEqual({});
+
+      chrome.clickButton('download-job-failed-job-1', 0);
+      expect(retry).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['EXTRACTION_FAILED', 'UPLOAD_FAILED', 'UNKNOWN', null] as const)(
+    'offers a retry button for a %s failure',
+    async (errorCode) => {
+      /** 테스트용 Chrome API. */
+      const chrome = createChromeApi();
+      /** 알림 adapter. */
+      const adapter = createDownloadNotificationsAdapter(chrome.chromeApi);
+
+      await adapter.showFailed(createJob({ errorCode }), {
+        apiBaseUrl: 'http://127.0.0.1:3030',
+        quality: '192',
+        sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0',
+        type: 'audio',
+      });
+
+      expect(vi.mocked(chrome.chromeApi.notifications.create).mock.calls[0][1]).toMatchObject({
+        buttons: [{ title: '다시 시도' }],
+      });
+    },
+  );
 
   it('does not leave a retry action after the notification is closed', async () => {
     /** 테스트용 Chrome API. */
