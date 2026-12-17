@@ -196,7 +196,7 @@ export function PopupApp() {
     getPopupModel().openView(view);
   }
 
-  /** 썸네일 버튼 스위치·권한 다시 요청을 처리한다. 켜져 있으면 끄고(권한 해제), 아니면 켠다(권한 요청). */
+  /** 썸네일 버튼 스위치·권한 다시 요청을 처리한다. 켜져 있으면 끄고(설정만 끔, 권한은 유지), 아니면 켠다(권한이 없으면 요청). */
   function handleToggleYoutubeOverlay() {
     /** Popup model. */
     const model = getPopupModel();

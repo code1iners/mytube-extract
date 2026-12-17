@@ -40,7 +40,7 @@ const downloads = createDownloadsAdapter();
 /** Background에서 사용하는 Chrome notifications adapter. */
 const notifications = createDownloadNotificationsAdapter();
 
-/** 권한이 있을 때만 YouTube 탭에 Overlay를 주입한다. 권한을 해제하면 이후 자동 주입이 멈춘다. */
+/** 썸네일 버튼 설정이 켜져 있고 권한도 있을 때만 YouTube 탭에 Overlay를 주입한다. 설정을 끄거나 권한이 취소되면 이후 자동 주입이 멈춘다. */
 const youtubeOverlayInjector = createYoutubeOverlayInjector({
   injectScript: injectOverlayIntoTab,
   permission: createYoutubeOverlayAdapter(),

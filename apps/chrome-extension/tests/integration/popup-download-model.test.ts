@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DownloadJob } from '../../src/domain/download-job/download-job';
 import { DEFAULT_DOWNLOAD_OPTIONS } from '../../src/domain/download-options/download-options';
+import { createYoutubeOverlayAdapter } from '../../src/adapters/chrome/youtube-overlay';
+import {
+  YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY,
+  YOUTUBE_OVERLAY_SETTING_STORAGE_KEY,
+} from '../../src/adapters/chrome/youtube-overlay-setting';
 import { DownloadJobSubmitError } from '../../src/adapters/chrome/download-jobs-bridge';
 import {
   type PopupDownloadModelDependencies,
@@ -52,6 +57,73 @@ function createJob(overrides: Partial<DownloadJob> = {}): DownloadJob {
   };
 }
 
+/** 실제 Overlay adapter가 쓰는 Chrome 권한·저장소·메시지 API를 메모리로 흉내 낸다. */
+function createFakeOverlayChrome({
+  permissionGranted,
+  storedSetting,
+}: {
+  /** 처음 YouTube 접근 권한 상태. */
+  permissionGranted: boolean;
+  /** 처음 저장된 썸네일 버튼 설정. 없으면 설정값이 없는 설치다. */
+  storedSetting?: boolean;
+}) {
+  /** 현재 권한. */
+  let granted = permissionGranted;
+  /** 저장된 썸네일 버튼 설정. */
+  let setting = storedSetting;
+  /** 저장된 켜기 요청 시각. */
+  let enableRequestedAt: number | undefined;
+
+  return {
+    permissions: {
+      contains: vi.fn((_permissions: unknown, callback: (result: boolean) => void) => callback(granted)),
+      remove: vi.fn(),
+      request: vi.fn((_permissions: unknown, callback: (result: boolean) => void) => {
+        granted = true;
+        callback(true);
+      }),
+    },
+    runtime: {
+      lastError: null,
+      sendMessage: vi.fn((_message: unknown, callback: (response: { ok: boolean }) => void) => callback({ ok: true })),
+    },
+    storage: {
+      local: {
+        get: vi.fn((_keys: unknown, callback: (items: Record<string, unknown>) => void) =>
+          callback({
+            ...(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
+            ...(enableRequestedAt === undefined ? {} : { [YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY]: enableRequestedAt }),
+          }),
+        ),
+        remove: vi.fn((_key: string, callback: () => void) => {
+          enableRequestedAt = undefined;
+          callback();
+        }),
+        set: vi.fn((items: Record<string, unknown>, callback: () => void) => {
+          if (YOUTUBE_OVERLAY_SETTING_STORAGE_KEY in items) {
+            setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+          }
+
+          if (YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY in items) {
+            enableRequestedAt = items[YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY] as number;
+          }
+
+          callback();
+        }),
+      },
+    },
+    __isPermissionGranted: () => granted,
+    __revokePermission: () => {
+      granted = false;
+    },
+  } as unknown as typeof chrome & {
+    /** 현재 권한 보유 여부. */
+    __isPermissionGranted(): boolean;
+    /** Chrome 확장 프로그램 설정에서 권한을 취소한 것처럼 만든다. */
+    __revokePermission(): void;
+  };
+}
+
 /** 테스트용 model dependency를 만든다. */
 function createDependencies(
   overrides: PopupDownloadModelDependencyOverrides = {},
@@ -88,7 +160,8 @@ function createDependencies(
     youtubeOverlay: {
       isEnabled: vi.fn().mockResolvedValue(false),
       requestAndEnable: vi.fn().mockResolvedValue(true),
-      disable: vi.fn().mockResolvedValue(true),
+      requestPermission: vi.fn().mockResolvedValue(true),
+      disable: vi.fn().mockResolvedValue(undefined),
       ...overrides.youtubeOverlay,
     },
     downloads: {
@@ -1018,7 +1091,7 @@ describe('popup settings and thumbnail button permission', () => {
     });
   });
 
-  it('removes the permission when the switch is turned off', async () => {
+  it('turns the setting off when the switch is turned off', async () => {
     /** Popup model dependency. */
     const dependencies = createDependencies({
       youtubeOverlay: {
@@ -1038,15 +1111,12 @@ describe('popup settings and thumbnail button permission', () => {
     expect(model.getSnapshot().youtubeOverlay).toMatchObject({ enabled: false, indicator: 'off', status: 'disabled' });
   });
 
-  it.each([
-    ['Chrome keeps the permission', vi.fn().mockResolvedValue(false)],
-    ['Chrome fails to remove the permission', vi.fn().mockRejectedValue(new Error('썸네일 버튼을 끄지 못했어요.'))],
-  ])('keeps the switch on with a reason line when %s on turning off', async (_case, disable) => {
-    /** Popup download model. 권한이 그대로 남아 있다. */
+  it('keeps the switch on with a reason line when the setting cannot be saved on turning off', async () => {
+    /** Popup download model. 설정이 그대로 켜져 있다. */
     const model = createPopupDownloadModel(
       createDependencies({
         youtubeOverlay: {
-          disable,
+          disable: vi.fn().mockRejectedValue(new Error('썸네일 버튼을 끄지 못했어요.')),
           isEnabled: vi.fn().mockResolvedValue(true),
         },
       }),
@@ -1055,7 +1125,7 @@ describe('popup settings and thumbnail button permission', () => {
     await model.initialize();
     await model.deactivateYoutubeOverlay();
 
-    // 권한이 남아 자동 주입이 계속되므로 켜짐(초록 점)으로 두고, 끄지 못한 이유만 알린다.
+    // 설정이 켜진 채라 자동 주입이 계속되므로 켜짐(초록 점)으로 두고, 끄지 못한 이유만 알린다.
     expect(model.getSnapshot().youtubeOverlay).toMatchObject({
       indicator: 'on',
       status: 'enabled',
@@ -1063,8 +1133,8 @@ describe('popup settings and thumbnail button permission', () => {
     });
   });
 
-  it('shows off when Chrome reports a removal failure but the permission is actually gone', async () => {
-    /** 권한 상태 확인. 처음엔 켜져 있고, 해제 실패 응답 뒤 다시 읽으면 꺼져 있다. */
+  it('shows off when saving the setting fails but the thumbnail button is actually off', async () => {
+    /** 상태 확인. 처음엔 켜져 있고, 끄기 실패 뒤 다시 읽으면 꺼져 있다. */
     const isEnabled = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
     /** Popup download model. */
     const model = createPopupDownloadModel(
@@ -1080,6 +1150,70 @@ describe('popup settings and thumbnail button permission', () => {
     await model.deactivateYoutubeOverlay();
 
     expect(model.getSnapshot().youtubeOverlay).toMatchObject({ indicator: 'off', status: 'disabled', turnOffError: null });
+  });
+
+  describe('with the real overlay adapter on fake Chrome storage and permissions', () => {
+    it('keeps the YouTube permission when the switch is turned off, and shows the button off after reopening', async () => {
+      /** 권한과 설정을 모두 켜 둔 Chrome. */
+      const chromeApi = createFakeOverlayChrome({ permissionGranted: true, storedSetting: true });
+      /** Popup model dependency. */
+      const dependencies = createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.deactivateYoutubeOverlay();
+
+      expect(model.getSnapshot().youtubeOverlay).toMatchObject({ enabled: false, indicator: 'off', status: 'disabled' });
+      expect(chromeApi.permissions.remove).not.toHaveBeenCalled();
+      expect(chromeApi.__isPermissionGranted()).toBe(true);
+
+      // 권한이 남아 있어도 다시 연 Popup은 꺼진 상태로 보인다.
+      /** 다시 연 Popup. */
+      const reopened = createPopupDownloadModel(createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) }));
+
+      await reopened.initialize();
+
+      expect(reopened.getSnapshot().youtubeOverlay).toMatchObject({ enabled: false, indicator: 'off', status: 'disabled' });
+    });
+
+    it('shows the settings switch and header dot off when the permission is revoked outside the popup', async () => {
+      /** 켜 둔 Chrome. */
+      const chromeApi = createFakeOverlayChrome({ permissionGranted: true, storedSetting: true });
+
+      chromeApi.__revokePermission();
+
+      /** Popup download model. */
+      const model = createPopupDownloadModel(createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) }));
+
+      await model.initialize();
+
+      expect(model.getSnapshot().youtubeOverlay).toMatchObject({ enabled: false, indicator: 'off', status: 'disabled' });
+    });
+
+    it('keeps the thumbnail button on after an update for a user who had turned it on', async () => {
+      /** 업데이트 전 설치. 권한만 있고 설정값은 없다. */
+      const chromeApi = createFakeOverlayChrome({ permissionGranted: true });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) }));
+
+      await model.initialize();
+
+      expect(model.getSnapshot().youtubeOverlay).toMatchObject({ enabled: true, indicator: 'on', status: 'enabled' });
+    });
+
+    it('turns the button on from the switch by requesting the permission when it is missing', async () => {
+      /** 권한이 없는 Chrome. */
+      const chromeApi = createFakeOverlayChrome({ permissionGranted: false });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) }));
+
+      await model.initialize();
+      await model.activateYoutubeOverlay();
+
+      expect(chromeApi.permissions.request).toHaveBeenCalledTimes(1);
+      expect(model.getSnapshot().youtubeOverlay).toMatchObject({ enabled: true, indicator: 'on', status: 'enabled' });
+    });
   });
 
   it('tells the completed file retention days from the latest job, defaulting to 7 days', async () => {
