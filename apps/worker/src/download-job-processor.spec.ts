@@ -543,6 +543,7 @@ async function processWithProgress(
 }
 
 test('saves progress only after it changed and two seconds passed since the last save', async (context) => {
+  /** 처리가 끝난 뒤의 저장 기록. */
   const state = await processWithProgress(context, [
     { progress: 1, seconds: 0 },
     { progress: 5, seconds: 1.9 },
@@ -555,6 +556,7 @@ test('saves progress only after it changed and two seconds passed since the last
 });
 
 test('saves 100 right away even within two seconds of the last save', async (context) => {
+  /** 처리가 끝난 뒤의 저장 기록. */
   const state = await processWithProgress(context, [
     { progress: 98, seconds: 0 },
     { progress: 99, seconds: 0.5 },
@@ -565,6 +567,7 @@ test('saves 100 right away even within two seconds of the last save', async (con
 });
 
 test('clears saved progress right away when the download starts over', async (context) => {
+  /** 처리가 끝난 뒤의 저장 기록. */
   const state = await processWithProgress(context, [
     { progress: null, seconds: 0 },
     { progress: 40, seconds: 0 },
@@ -578,6 +581,7 @@ test('clears saved progress right away when the download starts over', async (co
 
 test('keeps extracting when saving progress fails', async (context) => {
   context.mock.method(console, 'warn', () => {});
+  /** 처리가 끝난 뒤의 저장 기록. */
   const state = await processWithProgress(
     context,
     [

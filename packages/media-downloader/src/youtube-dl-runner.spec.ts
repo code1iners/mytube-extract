@@ -377,6 +377,7 @@ async function readDiagnostic(result: Promise<void>) {
 }
 
 test('progress of separate video and audio tracks counts against their combined size', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
 
   fake.process.stdout.write(TWO_TRACK_PLAN_LINE);
@@ -415,6 +416,7 @@ test('progress of separate video and audio tracks counts against their combined 
 });
 
 test('a single file counts against its own size and reports 100 only after it finishes', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
 
   fake.process.stdout.write(SINGLE_TRACK_PLAN_LINE);
@@ -443,6 +445,7 @@ test('a single file counts against its own size and reports 100 only after it fi
 });
 
 test('progress never goes back when received bytes or the estimated size change', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
 
   fake.process.stdout.write(SINGLE_TRACK_PLAN_LINE);
@@ -467,6 +470,7 @@ test('progress never goes back when received bytes or the estimated size change'
 });
 
 test('a track that was already downloaded before a retry counts as received', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
 
   fake.process.stdout.write(TWO_TRACK_PLAN_LINE);
@@ -480,6 +484,7 @@ test('a track that was already downloaded before a retry counts as received', as
 });
 
 test('no progress is reported while the size of any track is unknown', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
 
   fake.process.stdout.write(
@@ -499,6 +504,7 @@ test('no progress is reported while the size of any track is unknown', async () 
 });
 
 test('no progress is reported when the track plan is missing', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
 
   fake.process.stdout.write(
@@ -515,6 +521,7 @@ test('no progress is reported when the track plan is missing', async () => {
 });
 
 test('progress lines split across chunks are read and kept out of the failure diagnostic', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { fake, reported, result } = startProgressRun();
   /** 여러 chunk로 나뉘어 도착할 진행률 줄. */
   const splitLine = progressLine('251', {
@@ -551,6 +558,7 @@ test('progress lines split across chunks are read and kept out of the failure di
 });
 
 test('progress output is requested only when a caller listens to it', async () => {
+  /** 진행률을 받는 실행과 관찰값. */
   const { executedOptions, fake, result } = startProgressRun();
   fake.process.emit('close', 1, null);
   await readDiagnostic(result);

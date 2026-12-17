@@ -54,6 +54,7 @@ import {
   type DownloadJobProcessorDependencies,
 } from './download-job-processor';
 import { downloadExtractionJob } from './download-job';
+import { saveExtractionProgress } from './extraction-progress-store';
 import { saveRequestTitleIfMissing } from './request-title-store';
 import { runVideoPreflight } from './video-preflight';
 
@@ -167,11 +168,7 @@ const downloadJobProcessorDependencies: DownloadJobProcessorDependencies = {
       await markFailed(jobId, errorCode, error);
     },
     saveProgress: async (jobId, progress) => {
-      // 늦게 도착한 저장이 이미 끝난 요청을 바꾸지 않게 처리 중일 때만 쓴다.
-      await prisma.extractionJob.updateMany({
-        data: { progress },
-        where: { id: jobId, status: ExtractionJobStatus.processing },
-      });
+      await saveExtractionProgress(prisma, jobId, progress);
     },
     setRequestTitleIfMissing: async (jobId, title) => {
       await saveRequestTitleIfMissing(prisma, jobId, title);

@@ -291,8 +291,10 @@ function createStreamTail(
   });
 
   return () =>
-    [...lines, pendingLine]
-      .filter((line) => line && !isYoutubeDlProgressLine(line))
+    (pendingLine && !isYoutubeDlProgressLine(pendingLine)
+      ? [...lines, pendingLine]
+      : lines
+    )
       .slice(-DIAGNOSTIC_TAIL_LINES)
       .join('\n');
 }

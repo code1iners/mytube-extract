@@ -4,6 +4,9 @@ const PLAN_LINE_PREFIX = 'MYTUBE_PLAN ';
 /** 받은 byte와 전체 byte를 알리는 줄의 머리말. */
 const PROGRESS_LINE_PREFIX = 'MYTUBE_PROGRESS ';
 
+/** 모든 트랙을 다 받았음을 뜻하는 추출 진행률. */
+export const DOWNLOAD_FINISHED_PROGRESS = 100;
+
 /** 진행률 줄이 나오는 최소 간격(초). */
 const PROGRESS_LINE_INTERVAL_SECONDS = 1;
 
@@ -140,7 +143,7 @@ export function createYoutubeDlProgressReader(
 /** 트랙 합계로 진행률을 계산한다. 전체 크기를 모르면 null이다. */
 function calculateProgress(tracks: TrackState[]) {
   if (tracks.every((track) => track.finished)) {
-    return 100;
+    return DOWNLOAD_FINISHED_PROGRESS;
   }
 
   /** 모든 트랙에서 받은 byte. */

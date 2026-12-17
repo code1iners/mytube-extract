@@ -1,10 +1,10 @@
-import { createSafeErrorLog } from '@mytube-extract/media-downloader';
+import {
+  createSafeErrorLog,
+  DOWNLOAD_FINISHED_PROGRESS,
+} from '@mytube-extract/media-downloader';
 
 /** 진행률을 다시 저장하기까지 두는 최소 간격. */
 const PROGRESS_SAVE_INTERVAL_MS = 2_000;
-
-/** 모든 트랙을 다 받았음을 뜻하는 진행률. */
-const DOWNLOAD_FINISHED_PROGRESS = 100;
 
 /**
  * 다운로드가 알리는 추출 진행률을 저장 간격에 맞춰 저장하는 함수를 만든다.

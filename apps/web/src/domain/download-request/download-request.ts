@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SubtitleDisplayStatus } from '../subtitle-request/subtitle-request';
 
 /** MyTube Extract 다운로드 형식. */
 export type DownloadMode = 'audio' | 'video';
@@ -202,8 +203,8 @@ export function validateDownloadDraft(
 
 /** 추출 진행률 문구를 만든다. 값을 모르면 숫자를 만들지 않고 null을 돌려준다. */
 export function createProgressLabel(job: {
-  /** 화면 표시 상태. 자막 작업의 상태도 받는다. */
-  displayStatus: string;
+  /** 화면 표시 상태. 요청 내역은 자막 작업의 상태도 넘긴다. */
+  displayStatus: DownloadDisplayStatus | SubtitleDisplayStatus;
   /** 서버가 확인한 진행률. */
   progress: number | null;
 }) {

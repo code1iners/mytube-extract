@@ -2,7 +2,7 @@
 export function RequestProgress(props: {
   /** 실제 전송량 또는 서버가 제공한 진행률. null이면 수치를 만들지 않는다. */
   value: number | null;
-  /** 퍼센트 대신 보여 줄 수 있는 진행률 문구. 없으면 퍼센트를 쓴다. */
+  /** 추출 진행률 문구. 퍼센트와 같으면 낭독하지 않는다. 없으면 퍼센트를 쓰고 바뀔 때마다 알린다. */
   label?: string | null;
 }) {
   if (props.value === null) return null;
