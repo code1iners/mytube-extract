@@ -165,8 +165,8 @@ export type PopupDownloadModel = {
   submitDownload(): Promise<void>;
   /** 검색어로 YouTube를 검색한다. 빈 검색어는 무시한다. YouTube 접근 권한이 없으면 검색하지 않고 안내 상태가 된다. */
   submitSearch(query: string): Promise<void>;
-  /** 권한 안내에서 사용자가 허용을 골랐을 때 Chrome 권한을 요청하고, 허용되면 같은 검색어로 검색한다. 사용자 동작 안에서 불러야 한다. */
-  allowSearchAccess(): Promise<void>;
+  /** 권한 안내에서 사용자가 허용을 골랐을 때 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 사용자 동작 안에서 불러야 한다. */
+  allowSearchAccess(query: string): Promise<void>;
   /** Form option 변경을 처리한다. */
   updateOption<Key extends keyof DownloadOptions>(
     key: Key,
@@ -418,8 +418,8 @@ export function createPopupDownloadModel(
         stageVideoId !== null &&
         isSubmittableSource(base.options) &&
         !isStagePhaseBusy(progress.phase) &&
-        // 다시 해도 실패할 이유면 형식이나 품질을 바꿔 실패 표시가 걷힐 때까지 같은 조건의 요청을 막는다.
-        progress.retryable,
+        // 다시 해도 실패할 이유면 같은 조건의 요청만 막는다. 진행 중에 검색 화면에서 이미 조건을 바꿨다면 막지 않는다.
+        (progress.retryable || !isSameRequestCondition(progress.job, base.options)),
       downloading: base.jobs.some(isUnsettledJob),
       retentionDays: base.jobs[0]?.retentionDays ?? DEFAULT_RETENTION_DAYS,
       fileExtension: getFileExtension(base.options.mode),
@@ -521,7 +521,8 @@ export function createPopupDownloadModel(
     /** 제출 시점의 옵션. */
     const options = snapshot.options;
 
-    if (!isStagePhaseProblem(progress.phase)) {
+    // 다시 해도 실패할 요청은 조건이 바뀌었을 때만 여기까지 오므로 지금 고른 조건으로 보낸다.
+    if (!isStagePhaseProblem(progress.phase) || !progress.retryable) {
       return {
         apiBaseUrl: options.apiBaseUrl,
         localFilename: buildLocalFilename(snapshot.stageFilename, options.mode),
@@ -716,8 +717,8 @@ export function createPopupDownloadModel(
     submitSearch(query) {
       return popupSearch.submit(query);
     },
-    allowSearchAccess() {
-      return popupSearch.allowAccess();
+    allowSearchAccess(query) {
+      return popupSearch.allowAccess(query);
     },
     async updateOption(key, value) {
       // 진행 중에 이름을 바꾸면 이미 보낸 요청의 저장 이름과 화면이 어긋나므로 받지 않는다.
@@ -776,6 +777,11 @@ function resolveJobQuality(options: DownloadOptions): DownloadQuality {
   const selectedQuality = options.mode === 'audio' ? options.bitrate : options.resolution;
 
   return toDownloadQuality(parseQualityOption(options.mode, selectedQuality) ?? DEFAULT_QUALITY_OPTION[options.mode]);
+}
+
+/** 지금 고른 형식·품질이 job의 요청 조건과 같은지 확인한다. */
+function isSameRequestCondition(job: DownloadJob | null, options: DownloadOptions): boolean {
+  return job?.type === options.mode && job.quality === resolveJobQuality(options);
 }
 
 /** 무대 영상의 저장 파일명(확장자 제외)을 정한다. 편집값을 정리해 쓰고, 비거나 상대 경로 표기만 남으면 제목 기반 기본 이름(실패 시 영상 ID)으로 돌아간다. */

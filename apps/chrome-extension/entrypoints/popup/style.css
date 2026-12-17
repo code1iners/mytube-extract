@@ -228,11 +228,11 @@ button:disabled { cursor: not-allowed; }
 .search-more { display: flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-border); border-radius: 8px; color: var(--color-text-primary); font-size: 14px; font-weight: 600; text-decoration: none; }
 .search-more:hover { background: var(--color-surface-alt); }
 .search-more .icon { width: 20px; height: 20px; }
-.search-guide { display: grid; justify-items: center; gap: 8px; padding: 56px 16px 0; text-align: center; word-break: keep-all; }
+.search-guide { display: grid; justify-items: center; gap: 8px; padding: 48px 16px 0; text-align: center; word-break: keep-all; }
 .search-guide__icon { width: 40px; height: 40px; margin-bottom: 4px; color: var(--color-text-secondary); }
 .search-guide__title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
-.search-guide__text { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.6; text-wrap: balance; }
-.search-guide__action { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--color-primary); color: var(--color-on-primary); font-size: 16px; font-weight: 600; }
+.search-guide__text { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.4; text-wrap: balance; }
+.search-guide__action { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--color-primary); color: var(--color-on-primary); font-size: 18px; font-weight: 600; line-height: 1; }
 /* 설정 화면: 행은 surface 한 겹만 쓰고 카드를 겹치지 않는다. */
 .settings { display: grid; gap: 12px; }
 .settings-row { display: flex; min-height: 68px; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--color-surface); color: var(--color-text-secondary); }

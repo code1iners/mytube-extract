@@ -262,7 +262,7 @@ export function PopupApp() {
   }
 
   if (snapshot.view === 'search') {
-    return <PopupSearchView inputRef={searchInputRef} mode={snapshot.options.mode} quality={quality} saveProblem={snapshot.optionsSaveFailed ? OPTIONS_SAVE_FAILED_STATUS.message : ''} search={snapshot.search} onAllowAccess={() => void getPopupModel().allowSearchAccess()} onBack={() => handleOpenView('main')} onModeChange={handleModeChange} onQualityChange={handleQualityChange} onSubmit={(query) => void getPopupModel().submitSearch(query)} />;
+    return <PopupSearchView inputRef={searchInputRef} mode={snapshot.options.mode} quality={quality} saveProblem={snapshot.optionsSaveFailed ? OPTIONS_SAVE_FAILED_STATUS.message : ''} search={snapshot.search} onAllowAccess={(query) => void getPopupModel().allowSearchAccess(query)} onBack={() => handleOpenView('main')} onModeChange={handleModeChange} onQualityChange={handleQualityChange} onSubmit={(query) => void getPopupModel().submitSearch(query)} />;
   }
 
   return <main className="popup-shell" data-view="main" data-phase={snapshot.stagePhase} data-stage={stageSource.kind} data-status={snapshot.status.kind}>

@@ -47,6 +47,7 @@ function createPage(items: unknown[]): string {
 
 describe('youtube search adapter', () => {
   it('reads the video ID, title, channel, length, view count and upload time of each result in page order', async () => {
+    /** 저장한 페이지로 응답하는 adapter. */
     const { adapter } = createAdapterForPage(readPageFixture('results'));
 
     /** 검색 결과. */
@@ -68,10 +69,12 @@ describe('youtube search adapter', () => {
   });
 
   it('asks youtube.com for the Korean regular-video results without sending cookies', async () => {
+    /** 저장한 페이지로 응답하는 adapter와 가짜 fetch. */
     const { adapter, fetchMock } = createAdapterForPage(readPageFixture('results'));
 
     await adapter.search('밥 & 국 #1');
 
+    /** 보낸 요청의 주소와 옵션. */
     const [requestUrl, init] = fetchMock.mock.calls[0];
     /** 요청한 결과 페이지 주소. */
     const url = new URL(String(requestUrl));
@@ -90,6 +93,7 @@ describe('youtube search adapter', () => {
   });
 
   it('leaves out live streams but keeps finished streams with a plain upload time', async () => {
+    /** 저장한 페이지로 응답하는 adapter. */
     const { adapter } = createAdapterForPage(readPageFixture('results-with-live'));
 
     /** 검색 결과. */
@@ -103,6 +107,7 @@ describe('youtube search adapter', () => {
   });
 
   it('leaves out scheduled streams, Shorts, repeated videos and items that are not videos', async () => {
+    /** 저장한 페이지로 응답하는 adapter. */
     const { adapter } = createAdapterForPage(
       createPage([
         { adSlotRenderer: { videoId: 'adVIDEO0001' } },
@@ -127,6 +132,7 @@ describe('youtube search adapter', () => {
   });
 
   it('leaves only the missing values empty', async () => {
+    /** 저장한 페이지로 응답하는 adapter. */
     const { adapter } = createAdapterForPage(
       createPage([
         createVideoItem('bareVIDEO01', {
@@ -170,12 +176,20 @@ describe('youtube search adapter', () => {
     ['moved the result list', '<script>var ytInitialData = {"contents":{"newSearchRenderer":{}}};</script>'],
     ['has an empty result list without saying so', createPage([])],
     ['renamed the video items', createPage([{ lockupViewModel: { contentId: 'firstVID001' } }])],
+    [
+      'renamed every video except a live one',
+      createPage([
+        createVideoItem('liveVIDEO01', { badges: [{ metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_LIVE_NOW' } }] }),
+        { lockupViewModel: { contentId: 'firstVID001' } },
+      ]),
+    ],
     ['changed the inside of video items', createPage([{ videoRenderer: { id: 'firstVID001', headline: '영상' } }])],
   ])('reports an unreadable page, not an empty search, when the page %s', async (_change, html) => {
     expect(await createAdapterForPage(html).adapter.search('검색어')).toEqual({ kind: 'page-unreadable' });
   });
 
   it('reports an unreadable page for an error response', async () => {
+    /** 저장한 페이지로 응답하는 adapter. */
     const { adapter } = createAdapterForPage(readPageFixture('results'), { status: 429 });
 
     expect(await adapter.search('검색어')).toEqual({ kind: 'page-unreadable' });

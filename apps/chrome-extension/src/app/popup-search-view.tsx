@@ -22,8 +22,8 @@ export function PopupSearchView(props: {
   inputRef: RefObject<HTMLInputElement | null>;
   /** 검색어 제출. */
   onSubmit: (query: string) => void;
-  /** 권한 안내에서 허용. */
-  onAllowAccess: () => void;
+  /** 권한 안내에서 허용. 검색칸에 남은 검색어를 함께 넘긴다. */
+  onAllowAccess: (query: string) => void;
   /** 무대로 돌아가기. */
   onBack: () => void;
   /** 형식 변경. */
@@ -80,7 +80,7 @@ export function PopupSearchView(props: {
       </div>}
       {props.saveProblem ? <p className="stage-problem" role="alert"><PopupIcon name="alert" /><span>{props.saveProblem}</span></p> : null}
     </div>
-    {state.kind === 'permission' ? <AccessGuide onAllow={props.onAllowAccess} /> : null}
+    {state.kind === 'permission' ? <AccessGuide onAllow={() => props.onAllowAccess(draft)} /> : null}
     {state.kind === 'loading' ? <LoadingRows /> : null}
     {state.kind === 'results' ? <SearchResultList query={props.search.query} videos={state.videos} /> : null}
     <p aria-live="polite" className="visually-hidden" role="status">{getSearchAnnouncement(state)}</p>

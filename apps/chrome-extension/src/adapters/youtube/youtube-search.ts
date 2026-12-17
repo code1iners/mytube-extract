@@ -87,11 +87,11 @@ function readSearchPage(html: string): YoutubeSearchResult {
     return { kind: 'results', videos: [...videosById.values()] };
   }
 
-  // 결과가 없다는 안내가 있거나 영상이 모두 제외 대상일 때만 결과 없음이다. 나머지는 구조가 달라져 읽지 못한 것이다.
+  // 결과가 없다는 안내가 있거나 항목이 모두 제외한 영상일 때만 결과 없음이다. 나머지는 구조가 달라져 읽지 못한 것이다.
   /** 페이지가 결과 없음을 직접 알리는지 여부. */
   const saysNoResults = items.some((item) => getField(item, 'backgroundPromoRenderer') !== undefined);
-  /** 영상은 있었지만 모두 제외했는지 여부. */
-  const excludedEveryVideo = renderers.length > 0 && regularRenderers.length === 0;
+  /** 목록의 모든 항목이 제외한 영상인지 여부. 모르는 항목이 섞였으면 일부만 구조가 바뀐 페이지일 수 있다. */
+  const excludedEveryVideo = items.length > 0 && renderers.length === items.length && regularRenderers.length === 0;
 
   return { kind: saysNoResults || excludedEveryVideo ? 'empty' : 'page-unreadable' };
 }

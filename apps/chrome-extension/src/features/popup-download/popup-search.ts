@@ -22,8 +22,8 @@ export type PopupSearchDependencies = {
 export type PopupSearch = {
   /** 검색어로 검색한다. 빈 검색어는 무시하고, 권한이 없으면 안내 상태로 둔다. */
   submit(query: string): Promise<void>;
-  /** Chrome 권한을 요청하고, 허용되면 안내에 남아 있는 검색어로 검색한다. */
-  allowAccess(): Promise<void>;
+  /** 안내에서 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 검색칸이 비었으면 안내를 부른 검색어를 쓴다. */
+  allowAccess(query: string): Promise<void>;
 };
 
 /** 아직 검색하지 않은 상태. */
@@ -36,6 +36,8 @@ export function createPopupSearch(
 ): PopupSearch {
   /** 현재 검색 상태. */
   let current = INITIAL_POPUP_SEARCH;
+  /** 사용자가 마지막으로 검색하려 한 검색어. 권한 창이 떠 있는 동안 새로 제출한 검색어도 담는다. */
+  let latestQuery = '';
   /** 마지막으로 시작한 검색의 순번. 순번이 다른 응답은 이전 검색의 늦은 응답이다. */
   let latestRun = 0;
   /** Chrome 권한 창의 답을 기다리는지 여부. 창이 겹쳐 뜨지 않게 한다. */
@@ -66,10 +68,7 @@ export function createPopupSearch(
   }
 
   /** 검색을 실행한다. 그 사이 새 검색이 시작됐으면 응답을 버린다. */
-  async function run(query: string) {
-    /** 이번 검색의 순번. */
-    const currentRun = ++latestRun;
-
+  async function run(query: string, currentRun: number) {
     update({ query, state: { kind: 'loading' } });
 
     /** 검색 결과. */
@@ -89,7 +88,9 @@ export function createPopupSearch(
         return;
       }
 
-      /** 권한을 확인하는 이번 제출의 순번. 이전 검색의 응답은 이 시점부터 버린다. */
+      latestQuery = trimmedQuery;
+
+      /** 이번 검색의 순번. 이전 검색의 응답은 이 시점부터 버린다. */
       const currentRun = ++latestRun;
       /** YouTube 접근 권한 보유 여부. */
       const accessible = await hasAccess();
@@ -104,13 +105,14 @@ export function createPopupSearch(
         return;
       }
 
-      await run(trimmedQuery);
+      await run(trimmedQuery, currentRun);
     },
-    async allowAccess() {
+    async allowAccess(query) {
       if (current.state.kind !== 'permission' || isRequestingAccess) {
         return;
       }
 
+      latestQuery = query.trim() || current.query;
       isRequestingAccess = true;
 
       /** 사용자가 허용했는지 여부. */
@@ -118,9 +120,9 @@ export function createPopupSearch(
 
       isRequestingAccess = false;
 
-      // 권한 창이 떠 있는 동안 검색어가 바뀌었을 수 있어, 지금 안내에 남은 검색어로 검색한다.
+      // 권한 창이 떠 있는 동안 새 검색어를 제출했을 수 있어, 마지막 검색어로 검색한다.
       if (granted && current.state.kind === 'permission') {
-        await run(current.query);
+        await run(latestQuery, ++latestRun);
       }
     },
   };

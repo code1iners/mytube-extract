@@ -1441,6 +1441,32 @@ describe('popup stage progress and problems', () => {
     },
   );
 
+  it('shows the reason but leaves the request open when the quality was already changed in the search view while processing', async () => {
+    /** job 제출 함수. */
+    const submitJob = vi.fn().mockResolvedValue(createJob({ status: 'processing' }));
+    /** Popup model과 job 변경 알림 함수. */
+    const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob } });
+
+    await model.initialize();
+    await model.submitDownload();
+    model.openView('search');
+    await model.updateOption('bitrate', '128');
+    model.openView('main');
+    pushJobs([createJob({ displayStatus: 'failed', errorCode: 'VIDEO_TOO_LARGE', message: '이유 한 줄', status: 'failed' })]);
+
+    expect(model.getSnapshot()).toMatchObject({
+      canDownload: true,
+      stagePhase: 'failed',
+      stageRetryable: false,
+      status: { message: '이유 한 줄' },
+    });
+
+    await model.submitDownload();
+
+    expect(submitJob).toHaveBeenCalledTimes(2);
+    expect(submitJob.mock.calls[1]?.[0]).toMatchObject({ mode: 'audio', quality: '128' });
+  });
+
   it('unlocks a too-large failure when the format is changed', async () => {
     const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob: vi.fn().mockResolvedValue(createJob({ status: 'queued' })) } });
 
@@ -2180,7 +2206,7 @@ describe('popup search', () => {
       expect(dependencies.youtubeOverlay.requestPermission).not.toHaveBeenCalled();
       expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
 
-      await model.allowSearchAccess();
+      await model.allowSearchAccess('토마토 파스타');
 
       expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
       expect(model.getSnapshot().search).toMatchObject({ query: '토마토 파스타', state: { kind: 'results' } });
@@ -2199,12 +2225,12 @@ describe('popup search', () => {
 
       await model.initialize();
       await model.submitSearch('토마토 파스타');
-      await model.allowSearchAccess();
+      await model.allowSearchAccess('토마토 파스타');
 
       expect(model.getSnapshot().search).toEqual({ query: '토마토 파스타', state: { kind: 'permission' } });
       expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
 
-      await model.allowSearchAccess();
+      await model.allowSearchAccess('토마토 파스타');
 
       expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
     });
@@ -2230,15 +2256,87 @@ describe('popup search', () => {
       await model.submitSearch('토마토 파스타');
 
       /** 답을 기다리는 권한 요청. */
-      const allowing = model.allowSearchAccess();
+      const allowing = model.allowSearchAccess('토마토 파스타');
 
-      await model.allowSearchAccess();
+      await model.allowSearchAccess('토마토 파스타');
       await model.submitSearch('김치찌개');
       answer(true);
       await allowing;
 
       expect(dependencies.youtubeOverlay.requestPermission).toHaveBeenCalledTimes(1);
       expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('김치찌개');
+    });
+
+    it('searches the query the user corrected on the explanation without pressing Enter', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies();
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess(' 김치찌개 ');
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('김치찌개');
+      expect(model.getSnapshot().search.query).toBe('김치찌개');
+    });
+
+    it('keeps the explained query when the search box is empty on allowing', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies();
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess('  ');
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
+    });
+
+    it('does not lose a query submitted right before the access is allowed', async () => {
+      /** 권한 창에 답하는 함수. */
+      let answer: (granted: boolean) => void = () => {};
+      /** 두 번째 검색의 권한 읽기를 끝내는 함수. */
+      let finishPermissionRead: (granted: boolean) => void = () => {};
+      /** Popup model dependency. */
+      const dependencies = createDependencies({
+        youtubeOverlay: {
+          hasPermission: vi
+            .fn<() => Promise<boolean>>()
+            .mockResolvedValueOnce(false)
+            .mockImplementation(
+              () =>
+                new Promise((resolve) => {
+                  finishPermissionRead = resolve;
+                }),
+            ),
+          requestPermission: vi.fn(
+            () =>
+              new Promise<boolean>((resolve) => {
+                answer = resolve;
+              }),
+          ),
+        },
+      });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+
+      /** 답을 기다리는 권한 요청. */
+      const allowing = model.allowSearchAccess('토마토 파스타');
+      /** 권한을 읽는 중인 새 검색. */
+      const submitting = model.submitSearch('김치찌개');
+
+      answer(true);
+      await allowing;
+      finishPermissionRead(true);
+      await submitting;
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('김치찌개');
+      expect(model.getSnapshot().search.query).toBe('김치찌개');
     });
 
     it('explains the access when the permission cannot be read', async () => {
@@ -2265,7 +2363,7 @@ describe('popup search', () => {
 
       await model.initialize();
       await model.submitSearch('토마토 파스타');
-      await model.allowSearchAccess();
+      await model.allowSearchAccess('토마토 파스타');
 
       expect(chromeApi.__isPermissionGranted()).toBe(true);
       expect(dependencies.youtubeSearch.search).toHaveBeenCalledTimes(1);
