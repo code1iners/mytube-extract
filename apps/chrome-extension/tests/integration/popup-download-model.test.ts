@@ -6,6 +6,7 @@ import {
   YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY,
   YOUTUBE_OVERLAY_SETTING_STORAGE_KEY,
 } from '../../src/adapters/chrome/youtube-overlay-setting';
+import { type YoutubeSearchResult, type YoutubeSearchVideo } from '../../src/domain/youtube-search/youtube-search';
 import { DownloadJobSubmitError } from '../../src/adapters/chrome/download-jobs-bridge';
 import {
   type PopupDownloadModelDependencies,
@@ -158,6 +159,7 @@ function createDependencies(
       ...overrides.tabs,
     },
     youtubeOverlay: {
+      hasPermission: vi.fn().mockResolvedValue(false),
       isEnabled: vi.fn().mockResolvedValue(false),
       requestAndEnable: vi.fn().mockResolvedValue(true),
       requestPermission: vi.fn().mockResolvedValue(true),
@@ -167,6 +169,10 @@ function createDependencies(
     downloads: {
       startDownload: vi.fn().mockResolvedValue(1),
       ...overrides.downloads,
+    },
+    youtubeSearch: {
+      search: vi.fn().mockResolvedValue({ kind: 'empty' }),
+      ...overrides.youtubeSearch,
     },
   };
 }
@@ -1435,6 +1441,32 @@ describe('popup stage progress and problems', () => {
     },
   );
 
+  it('shows the reason but leaves the request open when the quality was already changed in the search view while processing', async () => {
+    /** job 제출 함수. */
+    const submitJob = vi.fn().mockResolvedValue(createJob({ status: 'processing' }));
+    /** Popup model과 job 변경 알림 함수. */
+    const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob } });
+
+    await model.initialize();
+    await model.submitDownload();
+    model.openView('search');
+    await model.updateOption('bitrate', '128');
+    model.openView('main');
+    pushJobs([createJob({ displayStatus: 'failed', errorCode: 'VIDEO_TOO_LARGE', message: '이유 한 줄', status: 'failed' })]);
+
+    expect(model.getSnapshot()).toMatchObject({
+      canDownload: true,
+      stagePhase: 'failed',
+      stageRetryable: false,
+      status: { message: '이유 한 줄' },
+    });
+
+    await model.submitDownload();
+
+    expect(submitJob).toHaveBeenCalledTimes(2);
+    expect(submitJob.mock.calls[1]?.[0]).toMatchObject({ mode: 'audio', quality: '128' });
+  });
+
   it('unlocks a too-large failure when the format is changed', async () => {
     const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob: vi.fn().mockResolvedValue(createJob({ status: 'queued' })) } });
 
@@ -1970,5 +2002,396 @@ describe('popup recent requests', () => {
     await model.runRecentRequestAction('job-old');
 
     expect(dependencies.downloadJobs.submitJob).not.toHaveBeenCalled();
+  });
+});
+
+/** 테스트용 검색 결과 영상을 만든다. */
+function createSearchVideo(overrides: Partial<YoutubeSearchVideo> = {}): YoutubeSearchVideo {
+  return {
+    channelName: '셰프 채널',
+    duration: '4:07',
+    publishedTime: '3년 전',
+    title: '토마토 파스타',
+    videoId: 'pastaVID001',
+    viewCount: '59만회',
+    ...overrides,
+  };
+}
+
+describe('popup search', () => {
+  it('opens the search view from the stage with nothing searched yet and goes back to the same stage', async () => {
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      tabs: {
+        getCurrentTab: vi
+          .fn()
+          .mockResolvedValue({ title: '탭 영상 - YouTube', url: 'https://www.youtube.com/watch?v=abc123_DEF0' }),
+      },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    model.openView('search');
+
+    expect(model.getSnapshot()).toMatchObject({ search: { query: '', state: { kind: 'idle' } }, view: 'search' });
+
+    model.openView('main');
+
+    expect(model.getSnapshot()).toMatchObject({ stageSource: { videoId: 'abc123_DEF0' }, view: 'main' });
+  });
+
+  it('shows the search as loading until the results arrive', async () => {
+    /** 검색 응답을 끝내는 함수. */
+    let resolveSearch: (result: YoutubeSearchResult) => void = () => {};
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      youtubeOverlay: { hasPermission: vi.fn().mockResolvedValue(true) },
+      youtubeSearch: {
+        search: vi.fn(
+          () =>
+            new Promise<YoutubeSearchResult>((resolve) => {
+              resolveSearch = resolve;
+            }),
+        ),
+      },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    model.openView('search');
+
+    /** 진행 중인 검색. */
+    const searching = model.submitSearch('  토마토 파스타  ');
+
+    await vi.waitFor(() =>
+      expect(model.getSnapshot().search).toEqual({ query: '토마토 파스타', state: { kind: 'loading' } }),
+    );
+    expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
+
+    resolveSearch({ kind: 'results', videos: [createSearchVideo()] });
+    await searching;
+
+    expect(model.getSnapshot().search).toEqual({
+      query: '토마토 파스타',
+      state: { kind: 'results', videos: [createSearchVideo()] },
+    });
+    // 이미 허용한 사용자에게 권한을 다시 묻지 않는다.
+    expect(dependencies.youtubeOverlay.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '   '])('does not search for a blank query (%j) and keeps the results on screen', async (blankQuery) => {
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      youtubeOverlay: { hasPermission: vi.fn().mockResolvedValue(true) },
+      youtubeSearch: { search: vi.fn().mockResolvedValue({ kind: 'results', videos: [createSearchVideo()] }) },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    await model.submitSearch('토마토 파스타');
+    await model.submitSearch(blankQuery);
+
+    expect(dependencies.youtubeSearch.search).toHaveBeenCalledTimes(1);
+    expect(model.getSnapshot().search).toMatchObject({ query: '토마토 파스타', state: { kind: 'results' } });
+  });
+
+  it('drops a late response of the previous search', async () => {
+    /** 검색어별 응답을 끝내는 함수. */
+    const resolvers = new Map<string, (result: YoutubeSearchResult) => void>();
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      youtubeOverlay: { hasPermission: vi.fn().mockResolvedValue(true) },
+      youtubeSearch: {
+        search: vi.fn(
+          (query: string) =>
+            new Promise<YoutubeSearchResult>((resolve) => {
+              resolvers.set(query, resolve);
+            }),
+        ),
+      },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+    /** 나중 검색의 결과. */
+    const latestVideo = createSearchVideo({ title: '김치찌개', videoId: 'kimchiVID01' });
+
+    await model.initialize();
+
+    /** 먼저 보낸 검색. */
+    const firstSearch = model.submitSearch('토마토 파스타');
+
+    await vi.waitFor(() => expect(resolvers.has('토마토 파스타')).toBe(true));
+
+    /** 이어서 보낸 검색. */
+    const secondSearch = model.submitSearch('김치찌개');
+
+    await vi.waitFor(() => expect(resolvers.has('김치찌개')).toBe(true));
+
+    // 이전 검색이 먼저 끝나도 새 검색의 로딩을 덮지 않는다.
+    resolvers.get('토마토 파스타')?.({ kind: 'results', videos: [createSearchVideo()] });
+    await firstSearch;
+    expect(model.getSnapshot().search).toEqual({ query: '김치찌개', state: { kind: 'loading' } });
+
+    resolvers.get('김치찌개')?.({ kind: 'results', videos: [latestVideo] });
+    await secondSearch;
+    expect(model.getSnapshot().search).toEqual({ query: '김치찌개', state: { kind: 'results', videos: [latestVideo] } });
+  });
+
+  it.each(['empty', 'network-failed', 'page-unreadable'] as const)('keeps the %s outcome apart from the others', async (kind) => {
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      youtubeOverlay: { hasPermission: vi.fn().mockResolvedValue(true) },
+      youtubeSearch: { search: vi.fn().mockResolvedValue({ kind }) },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    await model.submitSearch('토마토 파스타');
+
+    expect(model.getSnapshot().search).toEqual({ query: '토마토 파스타', state: { kind } });
+  });
+
+  it('shares the stored format and quality with the stage', async () => {
+    /** Popup model dependency. */
+    const dependencies = createDependencies();
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    model.openView('search');
+    await model.updateOption('mode', 'video');
+    await model.updateOption('resolution', '1080');
+    model.openView('main');
+
+    expect(model.getSnapshot()).toMatchObject({ fileExtension: 'mp4', options: { mode: 'video', resolution: '1080' } });
+    expect(dependencies.storage.saveOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mode: 'video', resolution: '1080' }),
+    );
+  });
+
+  it('tells that the format could not be stored even when nothing is on the stage', async () => {
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      storage: { saveOptions: vi.fn().mockRejectedValueOnce(new Error('저장 실패')).mockResolvedValue(undefined) },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    model.openView('search');
+    await model.updateOption('mode', 'video');
+    expect(model.getSnapshot().optionsSaveFailed).toBe(true);
+
+    await model.updateOption('mode', 'audio');
+    expect(model.getSnapshot().optionsSaveFailed).toBe(false);
+  });
+
+  describe('YouTube access', () => {
+    it('explains the access first and asks Chrome only when the user agrees, then searches the same query', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies({
+        youtubeSearch: { search: vi.fn().mockResolvedValue({ kind: 'results', videos: [createSearchVideo()] }) },
+      });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+
+      expect(model.getSnapshot().search).toEqual({ query: '토마토 파스타', state: { kind: 'permission' } });
+      expect(dependencies.youtubeOverlay.requestPermission).not.toHaveBeenCalled();
+      expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
+
+      await model.allowSearchAccess('토마토 파스타');
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
+      expect(model.getSnapshot().search).toMatchObject({ query: '토마토 파스타', state: { kind: 'results' } });
+    });
+
+    it.each([
+      ['the user refuses', () => Promise.resolve(false)],
+      ['Chrome cannot show the request', () => Promise.reject(new Error('권한을 요청하지 못했어요.'))],
+    ])('stays on the explanation when %s, so the user can allow it later', async (_situation, firstAnswer) => {
+      /** 처음에는 허용되지 않고 다음에는 허용되는 권한 요청. */
+      const requestPermission = vi.fn<() => Promise<boolean>>().mockImplementationOnce(firstAnswer).mockResolvedValue(true);
+      /** Popup model dependency. */
+      const dependencies = createDependencies({ youtubeOverlay: { requestPermission } });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess('토마토 파스타');
+
+      expect(model.getSnapshot().search).toEqual({ query: '토마토 파스타', state: { kind: 'permission' } });
+      expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
+
+      await model.allowSearchAccess('토마토 파스타');
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
+    });
+
+    it('asks Chrome once while the answer is pending and then searches the latest query', async () => {
+      /** 권한 창에 답하는 함수. */
+      let answer: (granted: boolean) => void = () => {};
+      /** Popup model dependency. */
+      const dependencies = createDependencies({
+        youtubeOverlay: {
+          requestPermission: vi.fn(
+            () =>
+              new Promise<boolean>((resolve) => {
+                answer = resolve;
+              }),
+          ),
+        },
+      });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+
+      /** 답을 기다리는 권한 요청. */
+      const allowing = model.allowSearchAccess('토마토 파스타');
+
+      await model.allowSearchAccess('토마토 파스타');
+      await model.submitSearch('김치찌개');
+      answer(true);
+      await allowing;
+
+      expect(dependencies.youtubeOverlay.requestPermission).toHaveBeenCalledTimes(1);
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('김치찌개');
+    });
+
+    it('searches the query the user corrected on the explanation without pressing Enter', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies();
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess(' 김치찌개 ');
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('김치찌개');
+      expect(model.getSnapshot().search.query).toBe('김치찌개');
+    });
+
+    it('keeps the explained query when the search box is empty on allowing', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies();
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess('  ');
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('토마토 파스타');
+    });
+
+    it('does not lose a query submitted right before the access is allowed', async () => {
+      /** 권한 창에 답하는 함수. */
+      let answer: (granted: boolean) => void = () => {};
+      /** 두 번째 검색의 권한 읽기를 끝내는 함수. */
+      let finishPermissionRead: (granted: boolean) => void = () => {};
+      /** Popup model dependency. */
+      const dependencies = createDependencies({
+        youtubeOverlay: {
+          hasPermission: vi
+            .fn<() => Promise<boolean>>()
+            .mockResolvedValueOnce(false)
+            .mockImplementation(
+              () =>
+                new Promise((resolve) => {
+                  finishPermissionRead = resolve;
+                }),
+            ),
+          requestPermission: vi.fn(
+            () =>
+              new Promise<boolean>((resolve) => {
+                answer = resolve;
+              }),
+          ),
+        },
+      });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+
+      /** 답을 기다리는 권한 요청. */
+      const allowing = model.allowSearchAccess('토마토 파스타');
+      /** 권한을 읽는 중인 새 검색. */
+      const submitting = model.submitSearch('김치찌개');
+
+      answer(true);
+      await allowing;
+      finishPermissionRead(true);
+      await submitting;
+
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledExactlyOnceWith('김치찌개');
+      expect(model.getSnapshot().search.query).toBe('김치찌개');
+    });
+
+    it('explains the access when the permission cannot be read', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies({
+        youtubeOverlay: { hasPermission: vi.fn().mockRejectedValue(new Error('권한 상태를 확인하지 못했어요.')) },
+      });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+
+      expect(model.getSnapshot().search.state).toEqual({ kind: 'permission' });
+    });
+
+    it('does not turn the thumbnail button on when only the search access is allowed', async () => {
+      /** 권한이 없는 기존 설치의 Chrome API. */
+      const chromeApi = createFakeOverlayChrome({ permissionGranted: false });
+      /** Popup model dependency. */
+      const dependencies = createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess('토마토 파스타');
+
+      expect(chromeApi.__isPermissionGranted()).toBe(true);
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledTimes(1);
+      expect(model.getSnapshot().youtubeOverlay.status).toBe('disabled');
+
+      /** 검색 권한만 허용한 뒤 다시 연 Popup. */
+      const reopenedModel = createPopupDownloadModel(
+        createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) }),
+      );
+
+      await reopenedModel.initialize();
+
+      expect(reopenedModel.getSnapshot().youtubeOverlay.status).toBe('disabled');
+    });
+
+    it('searches without asking again for a user who already uses the thumbnail button', async () => {
+      /** 썸네일 버튼을 켜 둔 기존 설치의 Chrome API. */
+      const chromeApi = createFakeOverlayChrome({ permissionGranted: true, storedSetting: true });
+      /** Popup model dependency. */
+      const dependencies = createDependencies({ youtubeOverlay: createYoutubeOverlayAdapter(chromeApi) });
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+
+      expect(chromeApi.permissions.request).not.toHaveBeenCalled();
+      expect(dependencies.youtubeSearch.search).toHaveBeenCalledTimes(1);
+    });
   });
 });

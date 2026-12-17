@@ -28,6 +28,8 @@ const realApiBaseUrl =
   'https://mytube-extract-api.codeliners.cc';
 /** 가짜 YouTube 썸네일 응답으로 쓸 PNG. 스모크가 실제 YouTube 이미지 서버를 부르지 않게 한다. */
 const fakeThumbnailPng = fs.readFileSync(path.resolve('public/icon-128.png'));
+/** 저장해 둔 YouTube 검색 결과 페이지. 스모크가 실제 YouTube 검색을 부르지 않게 한다. */
+const fakeSearchPageHtml = fs.readFileSync(path.resolve('tests/fixtures/youtube-search/results.html'), 'utf8');
 /** 지정하면 상태별 Popup 스크린샷을 라이트·다크로 이 폴더에 남긴다. */
 const screenshotDirectory =
   process.env.MYTUBE_EXTRACT_POPUP_SCREENSHOT_DIR ?? process.env.MEDIA_NEST_POPUP_SCREENSHOT_DIR ?? '';
@@ -103,6 +105,8 @@ const staticServer = await createStaticServer(extensionOutputRoot);
   /** 붙여넣은 영상 접수 flow에서 수집한 fake API 요청. */
   const pastedTitleFakeApiRequests = await verifyPastedVideoTitleFlow(staticServer.origin);
   console.error('[popup-smoke] pasted video title after acceptance ok');
+  await verifySearchFlow(staticServer.origin);
+  console.error('[popup-smoke] search permission and results flow ok');
   await verifyZoom200Flow(staticServer.origin);
   console.error('[popup-smoke] 200% zoom flow ok');
 
@@ -971,7 +975,7 @@ async function verifyRecentRequestsFlow(origin) {
         action: item.querySelector('button')?.getAttribute('aria-label') ?? null,
         id: item.dataset.jobId,
         state: item.querySelector('.recent-row__state')?.textContent ?? '',
-        thumbnail: item.querySelector('.recent-thumb')?.dataset.thumbnail,
+        thumbnail: item.querySelector('.video-thumb')?.dataset.thumbnail,
         title: item.querySelector('.recent-row__title')?.textContent ?? '',
       })),
     );
@@ -1031,6 +1035,186 @@ async function verifyRecentRequestsFlow(origin) {
   } finally {
     await browser.close();
   }
+}
+
+/** 돋보기 → 권한 안내 → Chrome 권한 → 검색 중 → 결과 목록과 무대 복귀를 가짜 결과 페이지로 확인한다. */
+async function verifySearchFlow(origin) {
+  /** Browser instance. */
+  const browser = await chromium.launch();
+
+  try {
+    /** YouTube 쿠키가 있는 사용자의 context. */
+    const context = await browser.newContext({ viewport: { width: 360, height: 600 } });
+
+    await context.addCookies([
+      { domain: '.youtube.com', name: 'SMOKE_LOGIN', path: '/', sameSite: 'None', secure: true, value: 'signed-in' },
+    ]);
+
+    /** Browser page. */
+    const page = await context.newPage();
+    /** 검색 결과 페이지 요청 목록. */
+    const searchRequests = [];
+    /** 붙잡아 둔 검색 응답을 보내는 함수. */
+    let respondToSearch = () => {};
+    /** 검색 응답을 보내도 되는 시점. */
+    const searchResponseReleased = new Promise((resolve) => {
+      respondToSearch = resolve;
+    });
+
+    await routeYoutubeThumbnails(page, { available: true });
+    await page.route('https://www.youtube.com/results**', async (route) => {
+      searchRequests.push({ headers: await route.request().allHeaders(), url: new URL(route.request().url()) });
+      // 검색 중 화면을 볼 수 있게 검사가 풀어 줄 때까지 답하지 않는다.
+      await searchResponseReleased;
+      await route.fulfill({
+        body: fakeSearchPageHtml,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/html; charset=utf-8' },
+        status: 200,
+      });
+    });
+    await installFakeChromeApi(page, {
+      currentTabTitle: '무대 영상 - YouTube',
+      holdPermissionRequest: true,
+      storedOptions: { mode: 'video', resolution: '720' },
+    });
+    await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+
+    // 화면 전체가 검색 화면으로 바뀌고 바로 입력할 수 있다.
+    /** 검색칸. */
+    const searchInput = page.getByRole('textbox', { name: 'YouTube 검색' });
+
+    await expectFocused(page, searchInput, 'search input');
+
+    if ((await page.locator('figure.stage').count()) !== 0) {
+      throw new Error('Expected the search view to replace the stage.');
+    }
+
+    await expectRadioChecked(page, '비디오 MP4');
+    await expectRadioChecked(page, '720p');
+    await saveThemedScreenshots(page, 'popup-search-open');
+
+    // 빈 검색어는 아무 일도 하지 않는다.
+    await page.keyboard.type('   ');
+    await page.keyboard.press('Enter');
+    await expectSearchState(page, 'idle');
+    await searchInput.fill('토마토 파스타 만들기');
+    await page.keyboard.press('Enter');
+
+    // 처음 검색하면 이유를 먼저 보여 주고, 버튼을 누르기 전에는 Chrome 권한을 요청하지 않는다.
+    /** 허용하고 검색 버튼. */
+    const allowButton = page.getByRole('button', { name: '허용하고 검색' });
+
+    await page.getByRole('heading', { name: 'YouTube 접근을 허용해 주세요' }).waitFor({ timeout: 10000 });
+    await expectNoHorizontalOverflow(page);
+    await saveThemedScreenshots(page, 'popup-search-permission');
+
+    if (await page.evaluate(() => Boolean(globalThis.__myTubeExtractAnswerPermissionRequest))) {
+      throw new Error('Expected no Chrome permission request before the user agrees.');
+    }
+
+    // 거부하면 안내 화면에 남아 다시 허용할 수 있다.
+    await allowButton.click();
+    await page.evaluate(() => globalThis.__myTubeExtractAnswerPermissionRequest(false));
+    await expectSearchState(page, 'permission');
+
+    if (searchRequests.length !== 0) {
+      throw new Error('Expected no YouTube request without the permission.');
+    }
+
+    await allowButton.click();
+    await page.evaluate(() => globalThis.__myTubeExtractAnswerPermissionRequest(true));
+
+    // 허용하면 같은 검색어로 바로 검색하고, 결과가 올 때까지 목록 자리가 회색으로 채워진다.
+    await expectSearchState(page, 'loading');
+    await page.locator('.search-list--loading').waitFor({ timeout: 10000 });
+    await expectFocused(page, searchInput, 'search input after allowing');
+    await saveThemedScreenshots(page, 'popup-search-loading');
+
+    for (let attempt = 0; attempt < 50 && searchRequests.length === 0; attempt += 1) {
+      await page.waitForTimeout(100);
+    }
+
+    if (searchRequests.length !== 1 || searchRequests[0].url.searchParams.get('search_query') !== '토마토 파스타 만들기') {
+      throw new Error(`Expected one search for the typed query, got ${JSON.stringify(searchRequests)}`);
+    }
+
+    if ('cookie' in searchRequests[0].headers) {
+      throw new Error('Expected the search request to leave the YouTube cookies out.');
+    }
+
+    respondToSearch();
+
+    /** 결과 줄 목록. */
+    const rows = page.getByRole('list', { name: '검색 결과' }).getByRole('listitem');
+
+    await rows.first().waitFor({ timeout: 10000 });
+
+    if ((await rows.count()) !== 20) {
+      throw new Error(`Expected 20 search results, got ${await rows.count()}`);
+    }
+
+    for (const text of ['4:07', '59만회 · 3년 전']) {
+      await rows.nth(1).getByText(text).waitFor({ timeout: 10000 });
+    }
+
+    await expectNoHorizontalOverflow(page);
+    await saveThemedScreenshots(page, 'popup-search-results');
+
+    /** 목록 끝의 YouTube 링크. */
+    const moreLink = page.getByRole('link', { name: 'YouTube에서 더 보기' });
+    /** 링크가 여는 주소와 탭. */
+    const moreLinkTarget = await moreLink.evaluate((link) => ({
+      query: new URL(link.href).searchParams.get('search_query'),
+      page: new URL(link.href).origin + new URL(link.href).pathname,
+      target: link.target,
+    }));
+
+    if (
+      moreLinkTarget.page !== 'https://www.youtube.com/results' ||
+      moreLinkTarget.query !== '토마토 파스타 만들기' ||
+      moreLinkTarget.target !== '_blank'
+    ) {
+      throw new Error(`Expected the link to open the same YouTube search in a new tab, got ${JSON.stringify(moreLinkTarget)}`);
+    }
+
+    await moreLink.scrollIntoViewIfNeeded();
+    // 결과를 끝까지 내려도 검색칸과 형식·품질은 위에 남는다.
+    await page.getByRole('radio', { name: '1080p' }).check();
+    await saveThemedScreenshots(page, 'popup-search-results-end');
+
+    // 지우기는 검색칸만 비우고 결과는 남긴다.
+    await page.getByRole('button', { name: '검색어 지우기' }).click();
+    await expectFocused(page, searchInput, 'search input after clearing');
+    await expectSearchState(page, 'results');
+
+    // 무대로 돌아가면 검색 화면에서 고른 품질이 그대로이고 썸네일 버튼 설정은 꺼진 채다.
+    await page.getByRole('button', { name: '뒤로' }).click();
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+    await expectFocused(page, page.getByRole('button', { name: 'YouTube 검색' }), 'search header icon');
+    await expectRadioChecked(page, '1080p');
+    await expectOverlayDot(page, 'off');
+
+    if ((await page.evaluate(() => globalThis.__myTubeExtractOverlayEnableCount ?? 0)) !== 0) {
+      throw new Error('Expected the search permission to leave the thumbnail button off.');
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+/** 검색 화면의 상태를 기다린다. */
+async function expectSearchState(page, expectedState) {
+  await page.locator(`main[data-view="search"][data-search="${expectedState}"]`).waitFor({ timeout: 10000 });
+}
+
+/** 같은 화면을 라이트·다크로 남기고 원래 테마로 되돌린다. */
+async function saveThemedScreenshots(page, name) {
+  await saveScreenshot(page, `${name}-light.png`);
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  await saveScreenshot(page, `${name}-dark.png`);
+  await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 }
 
 /** 설정 화면의 테마 세 칸과 썸네일 버튼 권한 켜기·끄기·거부 흐름, 헤더 점을 확인한다. */

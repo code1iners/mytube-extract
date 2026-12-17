@@ -15,6 +15,7 @@
 - `src/features/popup-download/popup-download-model.ts`는 popup 초기화, 형식·품질 저장/로드, 활성 탭 자동 읽기, YouTube URL 입력 검증, 무대 원본(`StageSource`)·진행 단계(`StagePhase`)·화면(`PopupView`) 도출, Background job bridge를 통한 제출, 최근 요청 행동, YouTube Overlay 권한 켜기·끄기 상태 전이를 담당한다.
 - `src/domain/popup-state/`는 Popup 상태 문장과 무대 타입을, `src/domain/recent-request/`는 최근 요청 표시 상태·행동 도출을 담당한다.
 - `src/adapters/chrome/`는 `chrome.storage`, `chrome.downloads`, `chrome.tabs`, `chrome.permissions` callback API를 Promise 기반 adapter로 감싼다.
+- `src/adapters/youtube/youtube-search.ts`는 YouTube 검색 결과 페이지를 요청해 영상 목록으로 읽고(ADR 0003), `src/features/popup-download/popup-search.ts`는 검색 상태·권한 안내·늦은 응답 폐기를 담당한다. 검색 화면은 `src/app/popup-search-view.tsx`가 그린다. API 서버와 Background는 검색에 관여하지 않는다.
 - `src/features/youtube-overlay/`는 카드 URL·파일명·runtime message 계약, Shadow Root Overlay(형식 아이콘·품질 막대·카드 상태 배지)와 전역 Toast, 저장된 최근 요청으로 카드 상태를 고르는 tracker(`youtube-overlay-card-status.ts`)를 소유한다.
 - `src/domain/download-options/`, `src/services/mytube-extract/`는 Chrome runtime 없이 테스트 가능한 YouTube URL 검증/정규화와 API URL 생성을 담당한다.
 - `public/icon-*.png`는 WXT가 generated manifest icon으로 발견해 build output에 복사한다.
@@ -24,7 +25,7 @@
 
 ### Popup 진입과 무대
 
-- 사용자가 확장 아이콘을 누르면 popup이 항상 `main`(무대) 화면으로 열린다. `recent`·`settings`는 라우트가 아닌 Popup 내부 상태다.
+- 사용자가 확장 아이콘을 누르면 popup이 항상 `main`(무대) 화면으로 열린다. `recent`·`search`·`settings`는 라우트가 아닌 Popup 내부 상태다.
 - Popup은 열릴 때 활성 탭 URL과 제목을 한 번 읽는다. 지원 YouTube 주소이면 원본으로 지정하고 무대(`StageSource.kind = 'tab'`)에 16:9 썸네일과 제목을 올린다. 별도 현재 탭 버튼은 없다.
 - 현재 탭이 YouTube가 아니면 무대 자리에 붙여넣기 칸(`empty`)을 보여 준다. 붙여넣기와 직접 입력은 같은 `sourceUrl` 갱신 경로를 쓰며, 유효하면 `pasted` 원본이 된다. YouTube 탭에서도 다른 주소를 붙여넣어 원본을 바꿀 수 있다.
 - 붙여넣기 칸이 비어 있으면 입력칸 안에 붙여넣기 단축키 키캡(macOS `⌘` `V`, 그 밖 `Ctrl` `V`)을 장식으로 보이고, 입력이 시작되면 숨긴다.
@@ -46,7 +47,7 @@
 | `idle`·`done` | 빨강, 다운로드 아이콘, 이름 `추출 시작` |
 | `checking`·`queued`·`processing` | 잠김(회색 바탕), 파란 회전 아이콘. 스펙 25번의 "회색 회전 아이콘" 대신 스펙 표·시안을 따른 사용자 결정(2026-11-13) |
 | `failed`·`unreachable`(다시 시도할 수 있는 실패) | 빨강, 다시 시도 아이콘, 이름 `다시 시도`(같은 조건 재제출) |
-| `failed`(다시 시도할 수 없는 실패) | 잠김(이유 한 줄만 표시, 이름 `추출 시작`). 형식이나 품질을 바꾸면 실패 표시가 걷혀 다시 요청할 수 있다. 파일명만 고쳐서는 풀리지 않는다. |
+| `failed`(다시 시도할 수 없는 실패) | 잠김(이유 한 줄만 표시, 이름 `추출 시작`). 형식이나 품질을 바꾸면 실패 표시가 걷혀 다시 요청할 수 있다. 진행 중에 검색 화면에서 이미 조건을 바꿨다면 이유만 보이고 잠기지 않는다. 파일명만 고쳐서는 풀리지 않는다. |
 
 ### 다운로드 모드
 
@@ -93,6 +94,16 @@ API base URL은 `WXT_MYTUBE_EXTRACT_API_BASE_URL` 환경 변수로 정하며 pop
   - 만료: `다시 요청`. job의 원본·형식·품질과 기본 파일명으로 알림 재시도와 같은 Background 제출 경로를 쓴다. 같은 영상의 job이 진행 중이면 잠긴다.
   - 대기·처리: 행동 없이 상태 아이콘만 둔다.
 - 뒤로 버튼으로 무대 화면에 돌아간다.
+
+### Popup 검색
+
+- 헤더의 돋보기가 Popup 전체를 `search` 화면으로 바꾸고 검색칸에 포커스를 준다. 뒤로 버튼은 무대와 돋보기 포커스로 돌아간다. Enter를 눌렀을 때만 검색하고, 빈 검색어는 무시한다. 지우기 버튼은 검색칸만 비우고 보던 결과는 남긴다.
+- 검색 상태(`PopupSearchState`)는 `idle` → (`permission`) → `loading` → `results`·`empty`·`network-failed`·`page-unreadable`이다. 새 검색을 시작하면 이전 검색의 늦은 응답은 버린다. 지금 화면은 `empty`·`network-failed`·`page-unreadable`의 안내를 아직 보이지 않는다.
+- YouTube 접근 권한이 없으면 검색하지 않고 안내를 먼저 보인다. `허용하고 검색`을 누를 때만 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 거부하면 안내에 남는다. 썸네일 버튼 설정은 바뀌지 않는다.
+- 요청은 `https://www.youtube.com/results`에 한국어·한국 지역(`hl=ko`, `gl=KR`)과 일반 영상 필터(`sp`)를 붙이고, 쿠키를 보내지 않으며(`credentials: 'omit'`), 출처 헤더를 꾸미지 않는다. 15초 안에 답이 없으면 네트워크 실패다.
+- 페이지의 초기 데이터(`ytInitialData`)를 JSON으로만 읽고 스크립트는 실행하지 않는다. 진행 중·예정 라이브, 쇼츠, 중복 영상은 빼고, 길이·조회수·올린 시기가 없으면 그 값만 비운다.
+- 페이지가 결과 없음을 직접 알리거나 목록의 모든 항목이 제외한 영상일 때만 `empty`다. 비정상 응답, 다른 페이지로의 이동(동의·차단 확인), 예상과 다른 구조는 `page-unreadable`이다.
+- 결과 위의 형식·품질은 무대와 같은 저장값이다. 결과 줄은 길이를 얹은 썸네일, 두 줄까지 보이는 제목, 채널, 조회수·올린 시기를 보여 주며 아직 요청 동작은 없다. 목록 끝의 `YouTube에서 더 보기`는 같은 검색어의 YouTube 검색 페이지를 새 탭에 연다.
 
 ### 설정 화면
 

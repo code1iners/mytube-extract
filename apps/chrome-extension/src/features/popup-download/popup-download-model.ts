@@ -11,6 +11,7 @@ import {
   type YoutubeOverlayAdapter,
   createYoutubeOverlayAdapter,
 } from '../../adapters/chrome/youtube-overlay';
+import { type YoutubeSearchAdapter, createYoutubeSearchAdapter } from '../../adapters/youtube/youtube-search';
 import {
   type DownloadJob,
   type DownloadJobStatus,
@@ -65,12 +66,18 @@ import {
   createPopupRecentRequestActions,
 } from './popup-recent-requests';
 import {
+  type PopupSearchSnapshot,
+  INITIAL_POPUP_SEARCH,
+  createPopupSearch,
+} from './popup-search';
+import {
   type YoutubeOverlaySnapshot,
   createYoutubeOverlayPermission,
   createYoutubeOverlaySnapshot,
 } from './youtube-overlay-permission';
 
 export type { PopupRecentRequest, RecentActionResult } from './popup-recent-requests';
+export type { PopupSearchSnapshot } from './popup-search';
 export type {
   YoutubeOverlayIndicator,
   YoutubeOverlaySnapshot,
@@ -85,8 +92,10 @@ export type PopupDownloadModelDependencies = {
   downloadJobs: DownloadJobsBridge;
   /** Tabs adapter. */
   tabs: TabsAdapter;
-  /** YouTube 썸네일 Overlay 권한 adapter. */
+  /** YouTube 썸네일 Overlay 설정과 YouTube 접근 권한 adapter. Popup 검색도 같은 권한을 쓴다. */
   youtubeOverlay: YoutubeOverlayAdapter;
+  /** YouTube 검색 adapter. */
+  youtubeSearch: YoutubeSearchAdapter;
   /** 최근 요청의 다시 다운로드에 쓰는 Chrome downloads adapter. */
   downloads: DownloadsAdapter;
 };
@@ -124,8 +133,12 @@ export type PopupDownloadSnapshot = {
   stageRetryable: boolean;
   /** 지금 형식으로 저장될 파일의 확장자. */
   fileExtension: FileExtension;
+  /** 마지막 형식·품질 변경을 저장하지 못했는지 여부. 무대에 원본이 없어도 검색 화면에서 알릴 수 있게 상태 문장과 따로 둔다. */
+  optionsSaveFailed: boolean;
   /** YouTube 썸네일 Overlay 상태. */
   youtubeOverlay: YoutubeOverlaySnapshot;
+  /** Popup 검색의 검색어와 상태. */
+  search: PopupSearchSnapshot;
   /** 설정 화면에 안내할 완료 파일 보관 일수. 최신 job의 보관 일수이고, job이 없으면 기본 7일이다. */
   retentionDays: number;
 };
@@ -150,6 +163,10 @@ export type PopupDownloadModel = {
   runRecentRequestAction(jobId: string): Promise<void>;
   /** 추출을 제출한다. 무대가 실패를 보여 주는 중이면 실패한 요청과 같은 조건으로 다시 제출한다. */
   submitDownload(): Promise<void>;
+  /** 검색어로 YouTube를 검색한다. 빈 검색어는 무시한다. YouTube 접근 권한이 없으면 검색하지 않고 안내 상태가 된다. */
+  submitSearch(query: string): Promise<void>;
+  /** 권한 안내에서 사용자가 허용을 골랐을 때 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 사용자 동작 안에서 불러야 한다. */
+  allowSearchAccess(query: string): Promise<void>;
   /** Form option 변경을 처리한다. */
   updateOption<Key extends keyof DownloadOptions>(
     key: Key,
@@ -173,7 +190,9 @@ const INITIAL_SNAPSHOT: PopupDownloadSnapshot = {
   stageFilename: '',
   stageRetryable: true,
   fileExtension: 'mp3',
+  optionsSaveFailed: false,
   youtubeOverlay: createYoutubeOverlaySnapshot('checking'),
+  search: INITIAL_POPUP_SEARCH,
   retentionDays: DEFAULT_RETENTION_DAYS,
 };
 
@@ -227,6 +246,7 @@ export function createChromePopupDownloadModel(): PopupDownloadModel {
     tabs: createTabsAdapter(),
     youtubeOverlay: createYoutubeOverlayAdapter(),
     downloads: createDownloadsAdapter(),
+    youtubeSearch: createYoutubeSearchAdapter(),
   });
 }
 
@@ -266,6 +286,8 @@ export function createPopupDownloadModel(
   const youtubeOverlayPermission = createYoutubeOverlayPermission(dependencies.youtubeOverlay, (youtubeOverlay) =>
     refresh({ youtubeOverlay }),
   );
+  /** Popup 검색. 바뀐 검색 상태를 바로 화면에 반영한다. */
+  const popupSearch = createPopupSearch(dependencies, (search) => refresh({ search }));
 
   /** 한 영상의 요청이 제출 중이거나 아직 끝나지 않았는지 확인한다. 같은 영상의 중복 제출을 막는 데 쓴다. */
   function isVideoInProgress(videoId: string | null, jobs: readonly DownloadJob[]): boolean {
@@ -373,7 +395,7 @@ export function createPopupDownloadModel(
     changes: Partial<
       Pick<
         PopupDownloadSnapshot,
-        'jobs' | 'options' | 'recentActionResult' | 'view' | 'youtubeOverlay'
+        'jobs' | 'options' | 'recentActionResult' | 'search' | 'view' | 'youtubeOverlay'
       >
     > = {},
   ) {
@@ -396,11 +418,12 @@ export function createPopupDownloadModel(
         stageVideoId !== null &&
         isSubmittableSource(base.options) &&
         !isStagePhaseBusy(progress.phase) &&
-        // 다시 해도 실패할 이유면 형식이나 품질을 바꿔 실패 표시가 걷힐 때까지 같은 조건의 요청을 막는다.
-        progress.retryable,
+        // 다시 해도 실패할 이유면 같은 조건의 요청만 막는다. 진행 중에 검색 화면에서 이미 조건을 바꿨다면 막지 않는다.
+        (progress.retryable || !isSameRequestCondition(progress.job, base.options)),
       downloading: base.jobs.some(isUnsettledJob),
       retentionDays: base.jobs[0]?.retentionDays ?? DEFAULT_RETENTION_DAYS,
       fileExtension: getFileExtension(base.options.mode),
+      optionsSaveFailed,
       recentRequests: recentRequestActions.describe(
         base.jobs,
         (videoId) => isVideoInProgress(videoId, base.jobs),
@@ -498,7 +521,8 @@ export function createPopupDownloadModel(
     /** 제출 시점의 옵션. */
     const options = snapshot.options;
 
-    if (!isStagePhaseProblem(progress.phase)) {
+    // 다시 해도 실패할 요청은 조건이 바뀌었을 때만 여기까지 오므로 지금 고른 조건으로 보낸다.
+    if (!isStagePhaseProblem(progress.phase) || !progress.retryable) {
       return {
         apiBaseUrl: options.apiBaseUrl,
         localFilename: buildLocalFilename(snapshot.stageFilename, options.mode),
@@ -690,6 +714,12 @@ export function createPopupDownloadModel(
         refresh();
       }
     },
+    submitSearch(query) {
+      return popupSearch.submit(query);
+    },
+    allowSearchAccess(query) {
+      return popupSearch.allowAccess(query);
+    },
     async updateOption(key, value) {
       // 진행 중에 이름을 바꾸면 이미 보낸 요청의 저장 이름과 화면이 어긋나므로 받지 않는다.
       if (key === 'filename' && isStagePhaseBusy(snapshot.stagePhase)) {
@@ -747,6 +777,11 @@ function resolveJobQuality(options: DownloadOptions): DownloadQuality {
   const selectedQuality = options.mode === 'audio' ? options.bitrate : options.resolution;
 
   return toDownloadQuality(parseQualityOption(options.mode, selectedQuality) ?? DEFAULT_QUALITY_OPTION[options.mode]);
+}
+
+/** 지금 고른 형식·품질이 job의 요청 조건과 같은지 확인한다. */
+function isSameRequestCondition(job: DownloadJob | null, options: DownloadOptions): boolean {
+  return job?.type === options.mode && job.quality === resolveJobQuality(options);
 }
 
 /** 무대 영상의 저장 파일명(확장자 제외)을 정한다. 편집값을 정리해 쓰고, 비거나 상대 경로 표기만 남으면 제목 기반 기본 이름(실패 시 영상 ID)으로 돌아간다. */

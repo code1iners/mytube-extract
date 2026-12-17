@@ -159,10 +159,10 @@ button:disabled { cursor: not-allowed; }
 .recent-strip__more { display: grid; width: 44px; min-height: 44px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 8px; background: var(--color-surface); color: var(--color-text-secondary); }
 .recent-strip__more:hover { background: var(--color-surface-alt); color: var(--color-text-primary); }
 .recent-strip__more .icon { width: 18px; height: 18px; }
-.recent-thumb { display: grid; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; place-items: center; border-radius: 8px; background: var(--color-surface-alt); color: var(--color-text-secondary); }
-.recent-thumb .icon { width: 20px; height: 20px; }
-.recent-thumb__image { display: block; width: 100%; height: 100%; object-fit: cover; }
-[data-state='expired'] .recent-thumb { opacity: 0.4; }
+.video-thumb { display: grid; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; place-items: center; border-radius: 8px; background: var(--color-surface-alt); color: var(--color-text-secondary); }
+.video-thumb .icon { width: 20px; height: 20px; }
+.video-thumb__image { display: block; width: 100%; height: 100%; object-fit: cover; }
+[data-state='expired'] .video-thumb { opacity: 0.4; }
 .recent-badge { position: absolute; top: -4px; right: -4px; display: grid; width: 22px; height: 22px; place-items: center; border-radius: 9999px; color: var(--color-on-status); box-shadow: 0 0 0 2px var(--color-canvas); }
 .recent-badge .icon { width: 13px; height: 13px; stroke-width: 3; }
 .recent-badge--queued { background: var(--color-status-queued); }
@@ -193,6 +193,46 @@ button:disabled { cursor: not-allowed; }
 .recent-row__wait--processing { color: var(--color-status-processing); }
 .recent-empty { display: grid; place-items: center; padding: 48px 0; color: var(--color-text-secondary); }
 .recent-empty .icon { width: 48px; height: 48px; stroke-width: 1.4; }
+/* 검색 화면: 결과가 길어지면 Popup 문서가 스크롤되고, 검색칸과 형식·품질은 위에 남는다. 상태가 바뀌어도 창 크기가 흔들리지 않게 최소 높이를 Popup 최대 높이로 둔다. */
+.popup-shell--search { min-height: 600px; align-content: start; }
+.search-top { display: grid; gap: 12px; margin: -16px -16px 0; padding: 16px 16px 8px; background: var(--color-canvas); }
+/* 크게 확대해 보이는 높이가 낮으면 고정된 위쪽이 결과를 가리므로 함께 스크롤한다. */
+@media (min-height: 480px) { .search-top { position: sticky; z-index: 1; top: 0; } }
+.search-top .stage-problem { margin: 0; }
+.search-field { display: flex; flex: 1; min-width: 0; height: 44px; align-items: center; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-canvas); color: var(--color-text-secondary); }
+.search-field:has(.search-field__input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.search-field__icon { width: 20px; height: 20px; margin-left: 12px; }
+.search-field__input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; border: 0; background: transparent; color: var(--color-text-primary); font-size: 14px; }
+/* 포커스 테두리는 아이콘까지 감싼 검색칸이 그린다. */
+.search-field .search-field__input:focus-visible { outline: none; }
+.search-field__input::placeholder { color: var(--color-text-secondary); opacity: 1; }
+/* 무대와 같은 조작을 한 줄 높이로 줄여 쓴다. 막대 없이 숫자와 선택 테두리만 보인다. */
+.search-options { display: flex; gap: 8px; }
+.search-options .mode-toggle, .search-options .quality-bars { gap: 4px; padding: 0; border-radius: 8px; background: var(--color-surface); }
+.search-options .mode-toggle__option { width: 52px; height: 44px; border-radius: 8px; }
+.search-options .mode-toggle__option .icon { width: 20px; height: 20px; }
+.search-options .quality-bars__option { height: 44px; justify-content: center; padding: 0; border-radius: 8px; }
+.search-options .quality-bars__bar { display: none; }
+.search-options .quality-bars__value { font-size: 14px; }
+.search-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.search-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 12px; }
+.search-row__thumb { position: relative; display: block; }
+.search-row__duration { position: absolute; right: 4px; bottom: 4px; padding: 4px; border-radius: 4px; background: var(--color-scrim-strong); color: var(--color-on-scrim); font-size: 12px; font-weight: 600; line-height: 1; }
+.search-row__meta { display: grid; min-width: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.4; }
+.search-row__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-text-primary); font-weight: 600; overflow-wrap: anywhere; }
+.search-row__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-list--loading .search-row__meta { gap: 8px; }
+.search-list--loading i { height: 12px; border-radius: 4px; background: var(--color-surface-alt); }
+.search-list--loading i:nth-child(2) { width: 72%; }
+.search-list--loading i:nth-child(3) { width: 46%; }
+.search-more { display: flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-border); border-radius: 8px; color: var(--color-text-primary); font-size: 14px; font-weight: 600; text-decoration: none; }
+.search-more:hover { background: var(--color-surface-alt); }
+.search-more .icon { width: 20px; height: 20px; }
+.search-guide { display: grid; justify-items: center; gap: 8px; padding: 48px 16px 0; text-align: center; word-break: keep-all; }
+.search-guide__icon { width: 40px; height: 40px; margin-bottom: 4px; color: var(--color-text-secondary); }
+.search-guide__title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.search-guide__text { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.4; text-wrap: balance; }
+.search-guide__action { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--color-primary); color: var(--color-on-primary); font-size: 18px; font-weight: 600; line-height: 1; }
 /* 설정 화면: 행은 surface 한 겹만 쓰고 카드를 겹치지 않는다. */
 .settings { display: grid; gap: 12px; }
 .settings-row { display: flex; min-height: 68px; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--color-surface); color: var(--color-text-secondary); }

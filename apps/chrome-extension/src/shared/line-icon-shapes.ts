@@ -1,4 +1,4 @@
-/** Popup과 YouTube 썸네일 Overlay가 함께 쓰는 선 아이콘 이름. 모양은 승인 시안(extension-a-states.html)의 아이콘을 따른다. */
+/** Popup과 YouTube 썸네일 Overlay가 함께 쓰는 선 아이콘 이름. 모양은 승인 시안의 아이콘을 따른다. */
 export type LineIconName =
   | 'alert'
   | 'audio'
@@ -9,6 +9,7 @@ export type LineIconName =
   | 'clock-off'
   | 'cloud-off'
   | 'down'
+  | 'external'
   | 'grid'
   | 'inbox'
   | 'link'
@@ -18,6 +19,7 @@ export type LineIconName =
   | 'moon'
   | 'pencil'
   | 'retry'
+  | 'search'
   | 'shield'
   | 'sliders'
   | 'sun'
@@ -46,6 +48,7 @@ export const LINE_ICON_SHAPES: Record<LineIconName, readonly LineIconShape[]> = 
     ['path', { d: 'M8 7.5A5.5 5.5 0 0 1 17.4 10H18a4 4 0 0 1 2.3 7.3M16 18H7a4.5 4.5 0 0 1-1.6-8.7M3 3l18 18' }],
   ],
   down: [['path', { d: 'M12 4v11M6.5 10l5.5 5.5 5.5-5.5M5 20h14' }]],
+  external: [['path', { d: 'M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4' }]],
   grid: [
     ['rect', { height: '7', rx: '1.5', width: '8', x: '3', y: '4' }],
     ['rect', { height: '7', rx: '1.5', width: '8', x: '13', y: '4' }],
@@ -67,6 +70,10 @@ export const LINE_ICON_SHAPES: Record<LineIconName, readonly LineIconShape[]> = 
   moon: [['path', { d: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z' }]],
   pencil: [['path', { d: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4' }]],
   retry: [['path', { d: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4.5H9' }]],
+  search: [
+    ['circle', { cx: '11', cy: '11', r: '6.5' }],
+    ['path', { d: 'M16 16l4.5 4.5' }],
+  ],
   shield: [['path', { d: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z' }]],
   sliders: [
     ['path', { d: 'M4 7h9M17 7h3M4 17h3M11 17h9' }],

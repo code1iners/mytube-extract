@@ -18,6 +18,8 @@ export const YOUTUBE_HOST_PERMISSION = 'https://www.youtube.com/*';
  * 썸네일 버튼 설정(켜짐 여부)과 YouTube 접근 권한은 따로 다룬다. Overlay는 둘 다 있을 때만 켜진 것으로 본다.
  */
 export type YoutubeOverlayAdapter = {
+  /** YouTube 접근 권한이 있는지 읽는다. 썸네일 버튼 설정과 관계없다. */
+  hasPermission(): Promise<boolean>;
   /** 썸네일 버튼이 켜져 있는지 읽는다. 설정이 켜져 있고 권한도 있을 때만 true다. 설정값이 없는 기존 설치는 먼저 이관한다. */
   isEnabled(): Promise<boolean>;
   /** 사용자 gesture에서 YouTube 접근 권한만 요청한다. 썸네일 버튼 설정은 켜지 않는다. 설정 이관을 먼저 끝낸 뒤 요청하며, 허용되면 true다. */
@@ -113,6 +115,7 @@ export function createYoutubeOverlayAdapter(
   }
 
   return {
+    hasPermission,
     isEnabled: reconcileEnabled,
     async requestPermission() {
       // 이관 전에 요청하면 허용 직후의 권한이 첫 설정값으로 저장돼 검색만 허용해도 썸네일 버튼이 켜진다.
