@@ -17,7 +17,6 @@
   --color-border: #8a8a8a;
   --color-primary: #e60012;
   --color-on-primary: #ffffff;
-  --color-status-queued: #727272;
   --color-status-processing: #4b5cce;
   --color-status-completed: #356b43;
   --color-status-failed: #c62828;
@@ -45,7 +44,6 @@
   --color-text-secondary: #b3b0ac;
   --color-text-disabled: #5c5955;
   --color-border: #767676;
-  --color-status-queued: #b3b0ac;
   --color-status-processing: #a9b4f2;
   --color-status-completed: #8fd6a0;
   --color-status-failed: #ff8a80;
@@ -166,7 +164,9 @@ button:disabled { cursor: not-allowed; }
 .progress-border svg { display: block; width: 100%; height: 100%; fill: none; stroke-width: 3px; }
 .progress-border__track { stroke: var(--color-progress-track); }
 .progress-border__fill, .progress-border__run { stroke: var(--color-status-processing); }
-.progress-border__fill { transition: stroke-dasharray 300ms ease-out; }
+/* 채움 끝은 시안처럼 둥글다. 0%일 때 둥근 끝이 점으로 남지 않게 숨긴다. */
+.progress-border__fill { stroke-linecap: round; transition: stroke-dasharray 300ms ease-out; }
+.progress-border__fill[data-empty] { stroke-opacity: 0; }
 .progress-border__run { stroke-dasharray: 14 86; stroke-linecap: round; animation: progress-border-run 1.4s linear infinite; }
 @keyframes progress-border-run { to { stroke-dashoffset: -100; } }
 

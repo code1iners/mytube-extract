@@ -26,16 +26,21 @@ const BORDER_EXTENT = BORDER_GAP + BORDER_STROKE;
 function buildBorderPath(shape: ProgressBorderShape): { /** 경로 `d` 값. */ path: string; /** SVG 폭(px). */ width: number; /** SVG 높이(px). */ height: number } {
   /** 썸네일 높이. */
   const thumbHeight = (shape.width * 9) / 16;
-  /** SVG 폭·높이. 썸네일 좌우·상하로 테두리 바깥 끝만큼 더한다. */
+  /** SVG 폭. 썸네일 좌우로 테두리 바깥 끝만큼 더한다. */
   const width = shape.width + BORDER_EXTENT * 2;
+  /** SVG 높이. 썸네일 상하로 테두리 바깥 끝만큼 더한다. */
   const height = thumbHeight + BORDER_EXTENT * 2;
   /** 선 중심이 지나는 사각형의 바깥 여백. */
   const inset = BORDER_STROKE / 2;
   /** 선 중심 경로의 모서리 반지름. 썸네일 모서리를 틈과 선 반 굵기만큼 바깥으로 키운다. */
   const radius = shape.radius + BORDER_GAP + BORDER_STROKE / 2;
+  /** 선 중심 사각형의 왼쪽 x. */
   const left = inset;
+  /** 선 중심 사각형의 위쪽 y. */
   const top = inset;
+  /** 선 중심 사각형의 오른쪽 x. */
   const right = width - inset;
+  /** 선 중심 사각형의 아래쪽 y. */
   const bottom = height - inset;
 
   /** 경로 명령. 위쪽 가운데 → 오른쪽 위 → 오른쪽 아래 → 왼쪽 아래 → 왼쪽 위 → 위쪽 가운데. */
@@ -93,7 +98,7 @@ export function ProgressBorder(props: {
     <svg aria-hidden="true" focusable="false" height={geometry.height} viewBox={`0 0 ${geometry.width} ${geometry.height}`} width={geometry.width}>
       <path className="progress-border__track" d={geometry.path} pathLength={100} />
       {border.kind === 'filled'
-        ? <path className="progress-border__fill" d={geometry.path} pathLength={100} style={{ strokeDasharray: `${border.percent} 100` }} />
+        ? <path className="progress-border__fill" d={geometry.path} data-empty={border.percent === 0 || undefined} pathLength={100} style={{ strokeDasharray: `${border.percent} 100` }} />
         : <path className="progress-border__run" d={geometry.path} pathLength={100} />}
     </svg>
   </span>;
