@@ -24,7 +24,7 @@ export type DownloadResponse = {
   status: ExtractionJobStatus;
   /** asset 만료까지 반영한 화면 표시 상태. */
   displayStatus: DownloadDisplayStatus;
-  /** 상태 기반 진행률. */
+  /** 추출 진행률(0~100 정수). 처리 중 null은 모름, 100은 다 받고 마무리 중을 뜻한다. */
   progress: number | null;
   /** 추출 형식. */
   type: ExtractionType;
@@ -74,6 +74,8 @@ export type JobWithAsset = {
   status: ExtractionJobStatus;
   /** 실패 코드. */
   errorCode: string | null;
+  /** worker가 저장한 추출 진행률. 모르면 null이다. */
+  progress: number | null;
   /** 생성 시각. */
   createdAt: Date;
   /** 연결된 asset. */

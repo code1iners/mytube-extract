@@ -176,7 +176,7 @@ export class DownloadsService {
           : null,
       jobId: job.id,
       message: createStatusMessage(displayStatus, job.errorCode),
-      progress: createProgress(displayStatus),
+      progress: createProgress(displayStatus, job.progress),
       quality: job.quality as DownloadResponse['quality'],
       retentionDays: this.getRetentionDays(),
       sourceUrl: createCanonicalYoutubeUrl(job.videoId),
@@ -268,14 +268,17 @@ function createAsciiFallbackFileName(fileName: string) {
   return `${baseName || 'download'}${extension}`;
 }
 
-/** 상태 기반 진행률을 만든다. */
-function createProgress(status: DownloadResponse['displayStatus']) {
+/** 추출 진행률을 만든다. 처리 중에는 worker가 실제로 받은 양만 쓰고 추정하지 않는다. */
+function createProgress(
+  status: DownloadResponse['displayStatus'],
+  storedProgress: number | null,
+) {
   if (status === ExtractionJobStatus.queued) {
     return 0;
   }
 
   if (status === ExtractionJobStatus.processing) {
-    return 50;
+    return storedProgress;
   }
 
   if (status === ExtractionJobStatus.completed) {

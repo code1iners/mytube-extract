@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   createIdleJob,
-  createProgressLabel,
   createStatusTitle,
   createWorkerHealthErrorDetail,
   createWorkerHealthTitle,
@@ -10,7 +9,10 @@ import {
   getStatusIconName,
   hasUserVisibleErrorDetail,
 } from '../../src/app/pages/video-extract/_hooks/use-video-extract-logic';
-import type { DownloadResponse } from '../../src/domain/download-request/download-request';
+import {
+  createProgressLabel,
+  type DownloadResponse,
+} from '../../src/domain/download-request/download-request';
 
 /** 테스트용 기본 job. */
 function createJob(overrides: Partial<DownloadResponse> = {}): DownloadResponse {
@@ -77,22 +79,14 @@ describe('getStatusIconName', () => {
 });
 
 describe('createProgressLabel', () => {
-  it('shows a placeholder when progress is unknown', () => {
-    expect(createProgressLabel(createJob({ progress: null }))).toBe('--');
-  });
-
-  it('shows a waiting label while queued even with a numeric progress', () => {
-    expect(
-      createProgressLabel(createJob({ displayStatus: 'queued', progress: 0 })),
-    ).toBe('대기 중');
-  });
-
-  it('shows the percentage once processing', () => {
-    expect(
-      createProgressLabel(
-        createJob({ displayStatus: 'processing', progress: 42 }),
-      ),
-    ).toBe('42%');
+  it.each([
+    ['hides the number while the progress is unknown', 'processing', null, null],
+    ['keeps the current number while queued', 'queued', 0, '0%'],
+    ['shows 0% as a real value', 'processing', 0, '0%'],
+    ['shows the received percentage', 'processing', 99, '99%'],
+    ['tells that the file is being finished at 100', 'processing', 100, '마무리 중'],
+  ] as const)('%s', (_name, displayStatus, progress, expected) => {
+    expect(createProgressLabel({ displayStatus, progress })).toBe(expected);
   });
 });
 

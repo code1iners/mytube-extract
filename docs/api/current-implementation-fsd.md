@@ -83,6 +83,8 @@
 - Downloads service는 job row 생성/조회, reusable asset 확인, query-free canonical YouTube URL 저장, R2 attachment 응답 준비를 담당한다.
 - `packages/media-downloader`는 yt-dlp 단일 subprocess 실행, 기본 client 우선과 allowlist 기반 `web_embedded` fallback 정책, exit/signal/tail diagnostic, output non-empty 검증, redaction을 공통으로 담당한다. API compatibility downloader와 worker extraction은 같은 정책을 호출한다.
 - Worker는 queued job claim, yt-dlp 실행, R2 upload, asset row upsert, completed/failed 상태 전환을 담당한다. 기본 client의 일반 transient 실패는 같은 work directory·partial state로 한 번 재시도하고, client 전환 대상 오류에서는 같은 client 재시도 없이 `web_embedded`를 한 번 시도한다.
+- 추출 진행률은 `packages/media-downloader`가 yt-dlp stdout의 전용 줄에서 계산한다. 다운로드 전에 받은 트랙별 크기 계획으로 비디오·오디오 트랙을 합산하고, 모든 트랙을 다 받았을 때만 `100`을 알린다. 전용 줄은 실패 진단 tail에서 뺀다.
+- Worker는 진행률이 바뀌고 마지막 저장에서 2초가 지났을 때 `ExtractionJob.progress`에 저장한다. `100`과 새 시도의 `null`은 바로 저장한다. 저장 실패는 server log에만 남기고 추출은 계속한다.
 - Worker는 queued subtitle job claim, ffmpeg audio 추출, local Whisper transcription, SRT upload, completed/failed 상태 전환도 담당한다.
 - Worker는 main loop와 별도 heartbeat timer로 `WorkerHeartbeat` 단일 row를 주기적으로 갱신한다.
 - Downloader 실패 진단은 server log와 `ExtractionJob.errorDetail`에만 남기고 URL credential, local path, token성 query 값은 redaction 후 기록한다. API client에는 기존 일반 failure message만 반환한다.

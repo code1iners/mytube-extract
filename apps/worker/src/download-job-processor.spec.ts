@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { ExtractionType } from '@mytube-extract/db';
 import {
   processDownloadJob,
@@ -33,6 +33,8 @@ type ProcessorTestState = {
   completed: Array<{ assetId: string; jobId: string }>;
   /** 요청 제목 조건부 저장 기록. */
   requestTitles: Array<{ jobId: string; title: string }>;
+  /** 추출 진행률 저장 기록. */
+  progress: Array<number | null>;
   /** 실패 전환 기록. */
   failed: Array<{ error: unknown; errorCode: string; jobId: string }>;
   /** asset upsert 입력 기록. */
@@ -55,6 +57,7 @@ function createDependencies(
     completed: [],
     events: [],
     failed: [],
+    progress: [],
     requestTitles: [],
     upserted: [],
   };
@@ -77,6 +80,9 @@ function createDependencies(
     markFailed: async (jobId, errorCode, error) => {
       state.events.push('mark-failed');
       state.failed.push({ error, errorCode, jobId });
+    },
+    saveProgress: async (_jobId, progress) => {
+      state.progress.push(progress);
     },
     setRequestTitleIfMissing: async (jobId, title) => {
       state.events.push('set-request-title');
@@ -495,4 +501,126 @@ test('fills a whitespace request title when reusing a titled asset', async () =>
   assert.deepEqual(state.requestTitles, [
     { jobId: 'job-1', title: 'Reusable title' },
   ]);
+});
+
+/** 다운로드 중 `seconds`초 시점에 알릴 진행률. */
+type ProgressStep = {
+  /** 다운로드 시작 뒤 흐른 시간(초). */
+  seconds: number;
+  /** 그 시점에 알린 진행률. */
+  progress: number | null;
+};
+
+/** 정해진 시각에 진행률을 알리는 다운로드로 요청 한 건을 처리한다. */
+async function processWithProgress(
+  context: TestContext,
+  steps: ProgressStep[],
+  saveProgress?: DownloadJobProcessorDependencies['assetStore']['saveProgress'],
+) {
+  context.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+
+  /** 진행률을 알리는 다운로드 의존성·상태. */
+  const { dependencies, state } = createDependencies({
+    download: async ({ onProgress }) => {
+      for (const { progress, seconds } of steps) {
+        context.mock.timers.setTime(1_000_000 + seconds * 1000);
+        onProgress(progress);
+      }
+
+      return '/tmp/mytube-worker-output/output.mp3';
+    },
+  });
+
+  if (saveProgress) {
+    dependencies.assetStore.saveProgress = saveProgress;
+  }
+
+  await processDownloadJob(REPRESENTATIVE_JOB, dependencies);
+  // 진행률 저장은 추출을 기다리게 하지 않으므로 남은 저장이 끝난 뒤 확인한다.
+  await new Promise((resolve) => setImmediate(resolve));
+
+  return state;
+}
+
+test('saves progress only after it changed and two seconds passed since the last save', async (context) => {
+  const state = await processWithProgress(context, [
+    { progress: 1, seconds: 0 },
+    { progress: 5, seconds: 1.9 },
+    { progress: 6, seconds: 2 },
+    { progress: 6, seconds: 5 },
+    { progress: 7, seconds: 5.1 },
+  ]);
+
+  assert.deepEqual(state.progress, [1, 6, 7]);
+});
+
+test('saves 100 right away even within two seconds of the last save', async (context) => {
+  const state = await processWithProgress(context, [
+    { progress: 98, seconds: 0 },
+    { progress: 99, seconds: 0.5 },
+    { progress: 100, seconds: 0.6 },
+  ]);
+
+  assert.deepEqual(state.progress, [98, 100]);
+});
+
+test('clears saved progress right away when the download starts over', async (context) => {
+  const state = await processWithProgress(context, [
+    { progress: null, seconds: 0 },
+    { progress: 40, seconds: 0 },
+    { progress: null, seconds: 0.5 },
+    { progress: 3, seconds: 1 },
+    { progress: 4, seconds: 2.5 },
+  ]);
+
+  assert.deepEqual(state.progress, [40, null, 4]);
+});
+
+test('keeps extracting when saving progress fails', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const state = await processWithProgress(
+    context,
+    [
+      { progress: 10, seconds: 0 },
+      { progress: 100, seconds: 3 },
+    ],
+    async () => {
+      throw new Error('controlled progress save failure');
+    },
+  );
+
+  assert.deepEqual(state.failed, []);
+  assert.deepEqual(state.completed, [
+    { assetId: 'asset-created', jobId: 'job-1' },
+  ]);
+});
+
+test('saves progress in order even when an earlier save is slow', async (context) => {
+  /** 저장이 끝난 순서. */
+  const saved: Array<number | null> = [];
+  /** 첫 저장을 끝내는 함수. */
+  let finishFirstSave!: () => void;
+  /** 첫 저장이 끝나기를 기다리는 promise. */
+  const firstSave = new Promise<void>((resolve) => {
+    finishFirstSave = resolve;
+  });
+  await processWithProgress(
+    context,
+    [
+      { progress: 50, seconds: 0 },
+      { progress: 100, seconds: 0.1 },
+    ],
+    async (_jobId, progress) => {
+      if (progress === 50) {
+        await firstSave;
+      }
+      saved.push(progress);
+    },
+  );
+
+  // 느린 저장은 추출 완료를 막지 않고, 풀린 뒤에는 순서대로 끝난다.
+  assert.deepEqual(saved, []);
+  finishFirstSave();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(saved, [50, 100]);
 });

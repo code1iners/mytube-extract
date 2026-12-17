@@ -59,6 +59,47 @@ describe('request history query contract', () => {
     );
   });
 
+  it.each([
+    ['hides the number while the progress is unknown', null, null],
+    ['shows the received percentage', 42, '42%'],
+    ['tells that the file is being finished at 100', 100, '마무리 중'],
+  ])('%s for a processing video request', (_name, progress, expected) => {
+    /** 처리 중인 요청 상태를 미리 채운 query client. */
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['job-status', 'video', VIDEO_ID], {
+      createdAt: '2026-08-11T00:00:00.000Z',
+      displayStatus: 'processing',
+      downloadUrl: null,
+      errorCode: null,
+      jobId: VIDEO_ID,
+      message: '파일을 추출 중입니다.',
+      progress,
+      quality: '320',
+      retentionDays: 7,
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      status: 'processing',
+      title: 'A processing title',
+      type: 'audio',
+    });
+    /** 처리 중인 요청 하나가 있는 내역 페이지 마크업. */
+    const markup = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          MemoryRouter,
+          { initialEntries: [`/history?kind=video&jobId=${VIDEO_ID}`] },
+          createElement(NavigationProvider, null, createElement(RequestHistoryPage)),
+        ),
+      ),
+    );
+
+    expect(markup).toContain('A processing title');
+    expect(markup.match(/\d+%|마무리 중/g)?.at(-1) ?? null).toBe(expected);
+    expect(markup.includes('aria-label="처리 진행률"')).toBe(expected !== null);
+    expect(markup).not.toContain('100%');
+  });
+
   it('validates deep links and stops polling only for terminal states', () => {
     expect(
       parseHistoryDeepLink(

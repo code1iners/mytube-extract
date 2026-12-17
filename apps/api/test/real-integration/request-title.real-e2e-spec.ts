@@ -588,6 +588,12 @@ function createDatabaseProcessorDependencies(
         where: { id: jobId },
       });
     },
+    saveProgress: async (jobId, progress) => {
+      await prisma.extractionJob.update({
+        data: { progress },
+        where: { id: jobId },
+      });
+    },
     setRequestTitleIfMissing: async (jobId, title) => {
       await saveRequestTitleIfMissing(prisma, jobId, title);
     },

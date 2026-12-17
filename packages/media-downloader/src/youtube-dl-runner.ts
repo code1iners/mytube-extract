@@ -4,6 +4,11 @@ import {
   getDownloaderDiagnostic,
   type DownloaderDiagnostic,
 } from './media-log-redaction';
+import {
+  createYoutubeDlProgressReader,
+  isYoutubeDlProgressLine,
+  YOUTUBE_DL_PROGRESS_OPTIONS,
+} from './youtube-dl-progress';
 
 /** yt-dlp 실패 원인 확인에 남길 stream tail line 수. */
 const DIAGNOSTIC_TAIL_LINES = 12;
@@ -48,6 +53,8 @@ export type YoutubeDlRunInput = {
   youtubeOptions: Record<string, unknown>;
   /** 실행 취소 신호. */
   signal?: AbortSignal;
+  /** 추출 진행률(0~100 정수)이 늘어날 때마다 받는 callback. 없으면 진행률을 출력시키지 않는다. */
+  onProgress?: (progress: number) => void;
 };
 
 /** server-only diagnostic을 가진 yt-dlp runner 오류. */
@@ -153,7 +160,12 @@ export function runYoutubeDl(input: YoutubeDlRunInput): Promise<void> {
     };
 
     try {
-      process = input.execute(input.sourceUrl, input.youtubeOptions);
+      process = input.execute(
+        input.sourceUrl,
+        input.onProgress
+          ? { ...input.youtubeOptions, ...YOUTUBE_DL_PROGRESS_OPTIONS }
+          : input.youtubeOptions,
+      );
     } catch {
       settle(() => {
         rejectPromise(
@@ -166,7 +178,10 @@ export function runYoutubeDl(input: YoutubeDlRunInput): Promise<void> {
       return;
     }
 
-    stdoutTail = createStreamTail(process.stdout);
+    stdoutTail = createStreamTail(
+      process.stdout,
+      input.onProgress && createYoutubeDlProgressReader(input.onProgress),
+    );
     stderrTail = createStreamTail(process.stderr);
 
     input.signal?.addEventListener('abort', abortDownload, { once: true });
@@ -246,23 +261,40 @@ export function runYoutubeDl(input: YoutubeDlRunInput): Promise<void> {
   });
 }
 
-/** stream 마지막 일부를 line 단위로 보관한다. */
-function createStreamTail(stream: Readable | undefined) {
+/** stream 마지막 일부를 line 단위로 보관한다. 진행률 줄은 실제 오류를 밀어내지 않게 뺀다. */
+function createStreamTail(
+  stream: Readable | undefined,
+  onLine?: (line: string) => void,
+) {
   /** 지금까지 받은 마지막 line 목록. */
   const lines: string[] = [];
+  /** 아직 줄바꿈을 받지 못한 마지막 조각. */
+  let pendingLine = '';
 
   stream?.on('data', (chunk: Buffer | string) => {
-    /** stream chunk를 문자열 line으로 변환한다. */
-    const chunkLines = String(chunk).split(/\r?\n/).filter(Boolean);
+    /** 앞 조각과 이어 붙여 나눈 line 목록. 한 줄을 덮어쓰는 `\r`도 줄 끝으로 본다. */
+    const chunkLines = `${pendingLine}${String(chunk)}`.split(/\r?\n|\r/);
 
-    lines.push(...chunkLines);
+    pendingLine = chunkLines.pop() ?? '';
+
+    for (const line of chunkLines) {
+      onLine?.(line);
+
+      if (line && !isYoutubeDlProgressLine(line)) {
+        lines.push(line);
+      }
+    }
 
     if (lines.length > DIAGNOSTIC_TAIL_LINES) {
       lines.splice(0, lines.length - DIAGNOSTIC_TAIL_LINES);
     }
   });
 
-  return () => lines.join('\n');
+  return () =>
+    [...lines, pendingLine]
+      .filter((line) => line && !isYoutubeDlProgressLine(line))
+      .slice(-DIAGNOSTIC_TAIL_LINES)
+      .join('\n');
 }
 
 /** 외부 오류 출력에서 마지막 diagnostic line만 보관한다. */

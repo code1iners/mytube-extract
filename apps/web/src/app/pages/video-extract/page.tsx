@@ -199,6 +199,7 @@ function VideoExtractPhase({
     startNewRequest,
     statusErrorDetail,
     statusIconName,
+    progressLabel,
     statusJob,
     statusMessage,
     statusQualityLabel,
@@ -311,7 +312,7 @@ function VideoExtractPhase({
         <PanelTitle icon="processing" id="status-title">영상 추출</PanelTitle>
         {requestNotice ? <RequestNotice message={requestNotice} /> : null}
         <StatusHead icon={statusIconName} tone={statusTone} title={statusTitle} message={statusMessage} />
-        <RequestProgress value={statusJob.progress} />
+        <RequestProgress label={progressLabel} value={statusJob.progress} />
         <dl className={VIDEO_STATUS_DETAILS_CLASS_NAME}>
           <div className={VIDEO_STATUS_DETAIL_ROW_CLASS_NAME}><dt className={VIDEO_STATUS_DETAIL_LABEL_CLASS_NAME}>형식</dt><dd className={VIDEO_STATUS_DETAIL_VALUE_CLASS_NAME}>{statusTypeLabel}</dd></div>
           <div className={VIDEO_STATUS_DETAIL_ROW_CLASS_NAME}><dt className={VIDEO_STATUS_DETAIL_LABEL_CLASS_NAME}>품질</dt><dd className={VIDEO_STATUS_DETAIL_VALUE_CLASS_NAME}>{statusQualityLabel}</dd></div>

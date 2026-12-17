@@ -166,6 +166,13 @@ const downloadJobProcessorDependencies: DownloadJobProcessorDependencies = {
     markFailed: async (jobId, errorCode, error) => {
       await markFailed(jobId, errorCode, error);
     },
+    saveProgress: async (jobId, progress) => {
+      // 늦게 도착한 저장이 이미 끝난 요청을 바꾸지 않게 처리 중일 때만 쓴다.
+      await prisma.extractionJob.updateMany({
+        data: { progress },
+        where: { id: jobId, status: ExtractionJobStatus.processing },
+      });
+    },
     setRequestTitleIfMissing: async (jobId, title) => {
       await saveRequestTitleIfMissing(prisma, jobId, title);
     },
@@ -203,7 +210,7 @@ const downloadJobProcessorDependencies: DownloadJobProcessorDependencies = {
   cleanupOutputDirectory: async (outputPath) => {
     await rm(resolve(outputPath, '..'), { force: true, recursive: true });
   },
-  download: async ({ format, job }) =>
+  download: async ({ format, job, onProgress }) =>
     downloadExtractionJob({
       createYoutubeOptions: (path) => {
         /** ffmpeg 경로 환경 변수. */
@@ -221,6 +228,7 @@ const downloadJobProcessorDependencies: DownloadJobProcessorDependencies = {
       },
       execute: youtubeExec as unknown as YoutubeDlExecute,
       onFallback: (event) => logYoutubeFallback(job, 'download', event),
+      onProgress,
       onRetry: ({ attempt, client, error }) => {
         /** source URL을 제외한 재시도 진단 문자열. */
         const diagnostic = createSafeDiagnosticLog(error);
@@ -317,6 +325,7 @@ async function restoreStuckJobs() {
     data: {
       errorCode: null,
       errorDetail: null,
+      progress: null,
       startedAt: null,
       status: ExtractionJobStatus.queued,
     },
@@ -403,6 +412,7 @@ async function claimNextQueuedJob(): Promise<ClaimedWorkerJob | null> {
               data: {
                 errorCode: null,
                 errorDetail: null,
+                progress: null,
                 startedAt: new Date(),
                 status: ExtractionJobStatus.processing,
               },

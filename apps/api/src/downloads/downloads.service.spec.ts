@@ -474,6 +474,56 @@ describe('DownloadsService', () => {
     });
   });
 
+  it.each([
+    [
+      '0 for a queued job regardless of the stored value',
+      ExtractionJobStatus.queued,
+      40,
+      0,
+    ],
+    [
+      'null for a processing job without a known value',
+      ExtractionJobStatus.processing,
+      null,
+      null,
+    ],
+    [
+      'the stored value for a processing job',
+      ExtractionJobStatus.processing,
+      37,
+      37,
+    ],
+    [
+      '100 for a processing job that is finishing up',
+      ExtractionJobStatus.processing,
+      100,
+      100,
+    ],
+    [
+      'null for a failed job with a stored value',
+      ExtractionJobStatus.failed,
+      80,
+      null,
+    ],
+  ])('returns %s as progress', async (_name, status, stored, expected) => {
+    prismaMock.extractionJob.findUnique.mockResolvedValueOnce({
+      asset: null,
+      createdAt: new Date('2026-06-24T05:32:00.000Z'),
+      errorCode: null,
+      id: 'job-1',
+      progress: stored,
+      quality: '192',
+      status,
+      type: ExtractionType.audio,
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      videoId: 'dQw4w9WgXcQ',
+    });
+
+    await expect(service.get('job-1')).resolves.toMatchObject({
+      progress: expected,
+    });
+  });
+
   it('returns failed jobs with an error code', async () => {
     prismaMock.extractionJob.findUnique.mockResolvedValueOnce({
       asset: null,

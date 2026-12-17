@@ -6,7 +6,7 @@ import {
   SubtitleUploadTooLargeError,
   buildApiUrl,
 } from '../../../api/mytube-extract.api';
-import { AUDIO_QUALITY_OPTIONS, VIDEO_QUALITY_OPTIONS, downloadDraftSchema, type DownloadDraft, type DownloadResponse } from '../../../domain/download-request/download-request';
+import { AUDIO_QUALITY_OPTIONS, VIDEO_QUALITY_OPTIONS, createProgressLabel, downloadDraftSchema, type DownloadDraft, type DownloadResponse } from '../../../domain/download-request/download-request';
 import { validateSubtitleFile, type SubtitleWhisperModel, type SubtitleJobResponse } from '../../../domain/subtitle-request/subtitle-request';
 import { AppIcon, type AppIconName } from '../../components/app-icon';
 import { createHistoryRequestAdapter, type HistoryRequest } from '../../adapters/history-request.adapter';
@@ -792,6 +792,11 @@ function HistoryItem(props: {
     job.progress <= 100
       ? job.progress
       : null;
+  /** 진행률 막대와 함께 보여 줄 문구. */
+  const progressLabel =
+    job && progress !== null
+      ? createProgressLabel({ displayStatus: job.displayStatus, progress })
+      : null;
 
   return (
     <li
@@ -914,13 +919,14 @@ function HistoryItem(props: {
           <div className={HISTORY_PROGRESS_CLASS_NAME}>
             <progress
               aria-label="처리 진행률"
+              aria-valuetext={progressLabel ?? undefined}
               className={HISTORY_PROGRESS_BAR_CLASS_NAME}
               max={100}
               value={progress}
             >
-              {progress}%
+              {progressLabel}
             </progress>
-            <span className="tabular-nums">{progress}%</span>
+            <span className="tabular-nums">{progressLabel}</span>
           </div>
         ) : null}
         {isConnectionError ? (
