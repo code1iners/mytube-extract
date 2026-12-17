@@ -1299,14 +1299,19 @@ async function verifyProgressBorderFlow(origin) {
     /** 검색 결과 page. */
     const searchPage = await browser.newPage({ viewport: { width: 360, height: 640 } });
 
+    /** 검색 결과 페이지가 요청된 횟수. */
+    let searchRequestCount = 0;
+
     await routeYoutubeThumbnails(searchPage, { available: true });
-    await searchPage.route('https://www.youtube.com/results**', (route) =>
-      route.fulfill({
+    await searchPage.route('https://www.youtube.com/results**', (route) => {
+      searchRequestCount += 1;
+
+      return route.fulfill({
         body: fakeSearchPageHtml,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/html; charset=utf-8' },
         status: 200,
-      }),
-    );
+      });
+    });
     await installFakeChromeApi(searchPage, {
       currentTabTitle: '예시 페이지',
       currentTabUrl: 'https://example.com/',
@@ -1316,6 +1321,13 @@ async function verifyProgressBorderFlow(origin) {
     await searchPage.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
     await searchPage.getByRole('button', { name: 'YouTube 검색' }).click();
     await searchPage.getByRole('textbox', { name: 'YouTube 검색' }).fill('토마토 파스타 만들기');
+    // 입력하는 동안에는 검색하지 않고, Enter를 눌러야 검색한다.
+    await searchPage.waitForTimeout(500);
+
+    if (searchRequestCount !== 0) {
+      throw new Error('Expected no search request before Enter, got ' + String(searchRequestCount));
+    }
+
     await searchPage.keyboard.press('Enter');
     await searchResultRows(searchPage).first().waitFor({ timeout: 10000 });
 
