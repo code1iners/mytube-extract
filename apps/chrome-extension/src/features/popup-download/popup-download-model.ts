@@ -139,9 +139,34 @@ export type PopupDownloadSnapshot = {
   youtubeOverlay: YoutubeOverlaySnapshot;
   /** Popup 검색의 검색어와 상태. */
   search: PopupSearchSnapshot;
+  /** 지금 검색 결과의 영상 ID별 요청 상태. 결과가 없으면 비어 있다. */
+  searchRequests: Record<string, SearchResultRequest>;
   /** 설정 화면에 안내할 완료 파일 보관 일수. 최신 job의 보관 일수이고, job이 없으면 기본 7일이다. */
   retentionDays: number;
 };
+
+/** 검색 결과 한 줄의 요청 상태. 같은 영상의 최신 요청에서 도출하며 따로 저장하지 않는다. */
+export type SearchResultRequest =
+  | {
+      /** 요청한 적 없거나, 이전 요청이 만료됐거나, 이전 실패와 다른 조건을 골랐다. 다운로드 버튼을 보인다. */
+      kind: 'idle';
+    }
+  | {
+      /** 요청을 보내는 중이거나 추출이 진행 중이다. 다운로드 버튼을 숨긴다. */
+      kind: 'busy';
+    }
+  | {
+      /** 요청이 끝났다. `완료`를 적고 다운로드 버튼을 다시 보인다. */
+      kind: 'done';
+    }
+  | {
+      /** 고른 조건의 요청이 실패했다. 이유를 한 줄로 보이고, 다시 시도할 수 있을 때만 `다시 시도`를 보인다. */
+      kind: 'failed';
+      /** 실패 이유. */
+      message: string;
+      /** 같은 조건으로 다시 시도할 만한 실패인지 여부. */
+      retryable: boolean;
+    };
 
 /** Popup model. */
 export type PopupDownloadModel = {
@@ -163,8 +188,12 @@ export type PopupDownloadModel = {
   runRecentRequestAction(jobId: string): Promise<void>;
   /** 추출을 제출한다. 무대가 실패를 보여 주는 중이면 실패한 요청과 같은 조건으로 다시 제출한다. */
   submitDownload(): Promise<void>;
-  /** 검색어로 YouTube를 검색한다. 빈 검색어는 무시한다. YouTube 접근 권한이 없으면 검색하지 않고 안내 상태가 된다. */
+  /** 검색어로 YouTube를 검색한다. 빈 검색어는 무시한다. 지원하는 YouTube 영상 주소면 검색하지 않고 그 영상을 무대에 올린다. YouTube 접근 권한이 없으면 검색하지 않고 안내 상태가 된다. */
   submitSearch(query: string): Promise<void>;
+  /** 검색 결과의 영상을 지금 고른 형식·품질과 제목 기반 파일명으로 바로 요청한다. 진행 중이거나 다시 해도 실패할 요청이면 아무것도 하지 않는다. */
+  requestSearchResult(videoId: string): Promise<void>;
+  /** 검색 결과의 영상과 제목을 무대에 올리고 무대 화면으로 바꾼다. */
+  openSearchResult(videoId: string): void;
   /** 권한 안내에서 사용자가 허용을 골랐을 때 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 사용자 동작 안에서 불러야 한다. */
   allowSearchAccess(query: string): Promise<void>;
   /** Form option 변경을 처리한다. */
@@ -193,6 +222,7 @@ const INITIAL_SNAPSHOT: PopupDownloadSnapshot = {
   optionsSaveFailed: false,
   youtubeOverlay: createYoutubeOverlaySnapshot('checking'),
   search: INITIAL_POPUP_SEARCH,
+  searchRequests: {},
   retentionDays: DEFAULT_RETENTION_DAYS,
 };
 
@@ -218,6 +248,18 @@ type SubmitFailure = {
   /** 다시 시도할 때 그대로 보낼 제출 입력. */
   request: SubmitDownloadJobBridgeInput;
   /** 실패 당시 그 영상의 최신 job ID. 이후 다른 경로로 새 job이 생기면 실패 대신 그 job을 보여준다. */
+  latestJobId: string | null;
+};
+
+/** 검색 결과에서 보낸 요청이 job 없이 끝난 실패. 그 영상 줄에만 보인다. */
+type SearchSubmitFailure = {
+  /** 서버나 확장이 알려 준 실패 이유. */
+  message: string;
+  /** 요청한 형식. */
+  mode: DownloadMode;
+  /** 요청한 품질. */
+  quality: DownloadQuality;
+  /** 실패 당시 그 영상의 최신 job ID. 이후 새 job이 생기면 이 실패는 더 이상 최신 요청이 아니다. */
   latestJobId: string | null;
 };
 
@@ -268,6 +310,10 @@ export function createPopupDownloadModel(
   const submittingVideoIds = new Set<string>();
   /** job 없이 끝난 마지막 제출 실패. */
   let submitFailure: SubmitFailure | null = null;
+  /** 검색 결과에서 보냈다가 job 없이 끝난 영상 ID별 제출 실패. */
+  const searchSubmitFailures = new Map<string, SearchSubmitFailure>();
+  /** 검색 결과에서 무대에 올린 영상의 제목. 탭 제목이나 접수된 job 제목을 모를 때 쓴다. */
+  const stageTitles = new Map<string, string>();
   /** 형식·품질 저장에 실패했는지 여부. 다음 옵션 변경까지 알린다. */
   let optionsSaveFailed = false;
   /** 지금까지 본 job ID. 초기화 뒤 처음 보이는 job을 가려내는 데 쓴다. */
@@ -347,6 +393,63 @@ export function createPopupDownloadModel(
         };
   }
 
+  /** 검색 결과 영상의 요청 상태를 같은 영상의 최신 요청과 지금 고른 조건에서 도출한다. */
+  function deriveSearchRequest(
+    videoId: string,
+    jobs: readonly DownloadJob[],
+    options: DownloadOptions,
+  ): SearchResultRequest {
+    if (submittingVideoIds.has(videoId)) {
+      return { kind: 'busy' };
+    }
+
+    /** 그 영상의 최신 job. 목록은 최신순이다. */
+    const job = findLatestVideoJob(jobs, videoId);
+    /** job 없이 끝난 제출 실패. */
+    const failure = searchSubmitFailures.get(videoId);
+
+    if (
+      failure &&
+      failure.latestJobId === (job?.jobId ?? null) &&
+      failure.mode === options.mode &&
+      failure.quality === resolveJobQuality(options)
+    ) {
+      return { kind: 'failed', message: failure.message, retryable: true };
+    }
+
+    if (!job) {
+      return { kind: 'idle' };
+    }
+
+    if (isUnsettledJob(job)) {
+      return { kind: 'busy' };
+    }
+
+    if (job.status === 'completed') {
+      return job.displayStatus === 'expired' ? { kind: 'idle' } : { kind: 'done' };
+    }
+
+    // 실패는 그 조건의 결과다. 형식이나 품질을 바꾸면 실패 표시를 걷고 새 조건으로 다시 요청할 수 있다.
+    return isSameRequestCondition(job, options)
+      ? { kind: 'failed', message: job.message, retryable: isRetryableDownloadFailure(job.errorCode) }
+      : { kind: 'idle' };
+  }
+
+  /** 지금 검색 결과의 영상 ID별 요청 상태를 도출한다. */
+  function deriveSearchRequests(
+    search: PopupSearchSnapshot,
+    jobs: readonly DownloadJob[],
+    options: DownloadOptions,
+  ): Record<string, SearchResultRequest> {
+    if (search.state.kind !== 'results') {
+      return {};
+    }
+
+    return Object.fromEntries(
+      search.state.videos.map((video) => [video.videoId, deriveSearchRequest(video.videoId, jobs, options)]),
+    );
+  }
+
   /** 원본 주소와 API 주소가 제출 가능한 값인지 확인한다. */
   function isSubmittableSource(options: DownloadOptions): boolean {
     try {
@@ -405,7 +508,7 @@ export function createPopupDownloadModel(
     const stageSource = deriveStageSource(
       base.options.sourceUrl,
       tabVideo,
-      (videoId) => findLatestVideoJob(base.jobs, videoId)?.title ?? null,
+      (videoId) => findLatestVideoJob(base.jobs, videoId)?.title ?? stageTitles.get(videoId) ?? null,
     );
     /** 무대 영상 ID. */
     const stageVideoId = getStageVideoId(stageSource);
@@ -437,6 +540,7 @@ export function createPopupDownloadModel(
       stagePhase: progress.phase,
       stageRetryable: progress.retryable,
       stageSource,
+      searchRequests: deriveSearchRequests(base.search, base.jobs, base.options),
       status: derivePopupStatus(stageSource, progress),
       submitting: stageVideoId !== null && submittingVideoIds.has(stageVideoId),
     };
@@ -550,12 +654,31 @@ export function createPopupDownloadModel(
     };
   }
 
+  /** 지금 검색 결과에 있는 영상을 찾는다. */
+  function findSearchVideo(videoId: string) {
+    return snapshot.search.state.kind === 'results'
+      ? snapshot.search.state.videos.find((video) => video.videoId === videoId)
+      : undefined;
+  }
+
+  /** 영상을 무대에 올리고 무대 화면으로 바꾼다. 제목을 알면 파일명 기본값에 쓴다. */
+  function putVideoOnStage(videoId: string, title: string | null) {
+    if (title) {
+      stageTitles.set(videoId, title);
+    }
+
+    // 원본 주소만 바꾸는 갱신은 저장 없이 바로 끝난다.
+    void model.updateOption('sourceUrl', buildYoutubeWatchUrl(videoId));
+    refresh({ recentActionResult: null, view: 'main' });
+  }
+
   // Popup이 열려 있는 동안 Background가 기록한 job 상태 변경을 새로고침 없이 반영한다.
   dependencies.downloadJobs.subscribeJobs((jobs) => {
     refresh({ jobs: mergeJobList(jobs) });
   });
 
-  return {
+  /** 공개할 model. 내부 helper가 같은 model의 동작을 쓸 수 있게 이름을 붙인다. */
+  const model: PopupDownloadModel = {
     getSnapshot() {
       return snapshot;
     },
@@ -714,11 +837,77 @@ export function createPopupDownloadModel(
         refresh();
       }
     },
-    submitSearch(query) {
-      return popupSearch.submit(query);
+    async submitSearch(query) {
+      /** 지원하는 YouTube 영상 주소면 그 영상 ID. */
+      const videoId = parseYoutubeVideoId(query);
+
+      // 주소를 붙여넣은 사용자는 검색이 아니라 그 영상을 원한다. 마지막 검색은 그대로 둔다.
+      if (videoId) {
+        putVideoOnStage(videoId, null);
+        return;
+      }
+
+      await popupSearch.submit(query);
     },
     allowSearchAccess(query) {
       return popupSearch.allowAccess(query);
+    },
+    async requestSearchResult(videoId) {
+      hasUserInteracted = true;
+
+      /** 요청할 검색 결과 영상. */
+      const video = findSearchVideo(videoId);
+      /** 그 영상의 현재 요청 상태. */
+      const request = snapshot.searchRequests[videoId];
+
+      // 진행 중이거나 같은 조건으로 다시 해도 실패할 영상은 보내지 않는다. 버튼도 보이지 않는 상태다.
+      if (!video || !request || request.kind === 'busy' || (request.kind === 'failed' && !request.retryable)) {
+        return;
+      }
+
+      /** 지금 고른 조건. 다시 시도는 실패한 조건과 같을 때만 보이므로 같은 값으로 다시 보낸다. */
+      const { mode } = snapshot.options;
+      const quality = resolveJobQuality(snapshot.options);
+
+      searchSubmitFailures.delete(videoId);
+      submittingVideoIds.add(videoId);
+      refresh();
+
+      try {
+        /** 접수된 job. */
+        const job = await dependencies.downloadJobs.submitJob({
+          apiBaseUrl: snapshot.options.apiBaseUrl,
+          // 무대·Overlay와 같은 기본 파일명 규칙이다.
+          localFilename: buildLocalFilename(buildTitleFilenameStem(video.title, video.videoId), mode),
+          mode,
+          quality,
+          sourceUrl: buildYoutubeWatchUrl(video.videoId),
+        });
+
+        submittingVideoIds.delete(videoId);
+        knownJobIds.add(job.jobId);
+
+        // 응답이 늦게 도착해 storage 구독이 이미 더 진행된 상태를 반영했다면 되돌리지 않는다.
+        refresh({ jobs: acceptJobUpdate(job) ? upsertJob(job) : snapshot.jobs });
+      } catch (error) {
+        submittingVideoIds.delete(videoId);
+        searchSubmitFailures.set(videoId, {
+          latestJobId: findLatestVideoJob(snapshot.jobs, videoId)?.jobId ?? null,
+          message:
+            error instanceof Error && error.message ? error.message : '추출 요청에 실패했어요.',
+          mode,
+          quality,
+        });
+        refresh();
+      }
+    },
+    openSearchResult(videoId) {
+      /** 무대에 올릴 검색 결과 영상. */
+      const video = findSearchVideo(videoId);
+
+      if (video) {
+        putVideoOnStage(video.videoId, video.title);
+      }
     },
     async updateOption(key, value) {
       // 진행 중에 이름을 바꾸면 이미 보낸 요청의 저장 이름과 화면이 어긋나므로 받지 않는다.
@@ -764,6 +953,8 @@ export function createPopupDownloadModel(
       }
     },
   };
+
+  return model;
 }
 
 /** 무대에 올라온 영상 ID를 얻는다. 붙여넣기 칸 상태면 null이다. */
@@ -777,6 +968,11 @@ function resolveJobQuality(options: DownloadOptions): DownloadQuality {
   const selectedQuality = options.mode === 'audio' ? options.bitrate : options.resolution;
 
   return toDownloadQuality(parseQualityOption(options.mode, selectedQuality) ?? DEFAULT_QUALITY_OPTION[options.mode]);
+}
+
+/** 영상 ID로 요청에 쓰는 YouTube 영상 주소를 만든다. */
+function buildYoutubeWatchUrl(videoId: string): string {
+  return `https://www.youtube.com/watch?v=${videoId}`;
 }
 
 /** 지금 고른 형식·품질이 job의 요청 조건과 같은지 확인한다. */

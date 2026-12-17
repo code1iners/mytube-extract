@@ -215,11 +215,17 @@ button:disabled { cursor: not-allowed; }
 .search-options .quality-bars__bar { display: none; }
 .search-options .quality-bars__value { font-size: 14px; }
 .search-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.search-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 12px; }
-.search-row__thumb { position: relative; display: block; }
+.search-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
+.search-row__thumb { position: relative; display: block; padding: 0; border: 0; background: none; cursor: pointer; }
 .search-row__duration { position: absolute; right: 4px; bottom: 4px; padding: 4px; border-radius: 4px; background: var(--color-scrim-strong); color: var(--color-on-scrim); font-size: 12px; font-weight: 600; line-height: 1; }
 .search-row__meta { display: grid; min-width: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.4; }
-.search-row__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-text-primary); font-weight: 600; overflow-wrap: anywhere; }
+.search-row__title { display: -webkit-box; overflow: hidden; padding: 0; border: 0; background: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-text-primary); font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.search-row__status { overflow-wrap: anywhere; font-size: 14px; }
+.search-row__status:empty { display: none; }
+.search-row__status.is-failed { color: var(--color-status-failed); font-weight: 600; }
+.search-row[data-request='done'] .search-row__status { color: var(--color-status-completed); font-weight: 600; }
+.search-row__action { display: grid; place-items: center; }
+.search-row__action .icon-button { color: var(--color-text-primary); }
 .search-row__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-list--loading .search-row__meta { gap: 8px; }
 .search-list--loading i { height: 12px; border-radius: 4px; background: var(--color-surface-alt); }
