@@ -6,7 +6,6 @@ export type LineIconName =
   | 'check'
   | 'chevron'
   | 'clock'
-  | 'clock-off'
   | 'cloud-off'
   | 'down'
   | 'external'
@@ -39,10 +38,6 @@ export const LINE_ICON_SHAPES: Record<LineIconName, readonly LineIconShape[]> = 
   clock: [
     ['circle', { cx: '12', cy: '12', r: '8.5' }],
     ['path', { d: 'M12 7.5V12l3 2' }],
-  ],
-  'clock-off': [
-    ['circle', { cx: '12', cy: '12', r: '8.5' }],
-    ['path', { d: 'M12 7.5V12M4 4l16 16' }],
   ],
   'cloud-off': [
     ['path', { d: 'M8 7.5A5.5 5.5 0 0 1 17.4 10H18a4 4 0 0 1 2.3 7.3M16 18H7a4.5 4.5 0 0 1-1.6-8.7M3 3l18 18' }],

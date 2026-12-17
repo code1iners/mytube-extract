@@ -142,7 +142,7 @@ export function isStagePhaseProblem(phase: StagePhase): boolean {
   return phase === 'failed' || phase === 'unreachable';
 }
 
-/** Popup 안의 화면. 라우트가 아니라 Popup 내부 상태이고, Popup을 다시 열면 항상 `main`(무대)에서 시작한다. */
+/** Popup 안의 화면. 라우트가 아니라 Popup 내부 상태다. Popup을 다시 열면 `main`(무대)에서 시작하고, 활성 탭이 YouTube 영상이 아니고 마지막 검색이 남아 있을 때만 `search`에서 시작한다. */
 export type PopupView = 'main' | 'recent' | 'search' | 'settings';
 
 /** 활성 탭에서 읽은 YouTube 영상. */

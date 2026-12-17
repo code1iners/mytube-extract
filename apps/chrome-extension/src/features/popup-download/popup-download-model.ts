@@ -919,8 +919,9 @@ export function createPopupDownloadModel(
         return;
       }
 
-      /** 지금 고른 조건. 다시 시도는 실패한 조건과 같을 때만 보이므로 같은 값으로 다시 보낸다. */
+      /** 지금 고른 형식. 다시 시도는 실패한 조건과 같을 때만 보이므로 같은 값으로 다시 보낸다. */
       const { mode } = snapshot.options;
+      /** 지금 고른 품질. */
       const quality = resolveJobQuality(snapshot.options);
 
       searchSubmitFailures.delete(videoId);
