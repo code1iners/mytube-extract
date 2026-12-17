@@ -253,6 +253,37 @@ describe('YouTube overlay adapter', () => {
     await expect(searchAdapter.isEnabled()).resolves.toBe(false);
   });
 
+  it('does not turn the thumbnail button on when the search asks for the permission shortly after the user refused the thumbnail switch', async () => {
+    /** 썸네일 버튼의 권한 창 때문에 Popup이 닫히고 사용자가 거부한 Chrome. */
+    const chromeApi = createChromeApi({
+      permissionGranted: false,
+      permissionRequestGranted: false,
+      requestCallbackLost: true,
+    });
+    /** 요청 시각을 조작할 현재 시각(ms). */
+    let now = 1_000_000;
+    /** 닫히기 전 Popup의 adapter. 요청은 끝나지 않는다. */
+    const closedPopupAdapter = createYoutubeOverlayAdapter(chromeApi, undefined, () => now);
+
+    void closedPopupAdapter.requestAndEnable();
+    await vi.waitFor(() => expect(chromeApi.permissions.request).toHaveBeenCalledTimes(1));
+
+    // 1분 뒤 다시 연 Popup의 검색 안내에서 같은 권한을 요청하고, 이번에는 허용한다. 이 창 때문에 Popup이 또 닫힌다.
+    now += 60 * 1000;
+    /** 검색 화면의 adapter. */
+    const searchAdapter = createYoutubeOverlayAdapter(chromeApi, undefined, () => now);
+
+    void searchAdapter.requestPermission();
+    await vi.waitFor(() => expect(chromeApi.permissions.request).toHaveBeenCalledTimes(2));
+    chromeApi.__grantPermissionOutside();
+
+    /** 허용 직후 설정을 읽는 Background의 adapter. */
+    const backgroundAdapter = createYoutubeOverlayAdapter(chromeApi, undefined, () => now);
+
+    await expect(backgroundAdapter.isEnabled()).resolves.toBe(false);
+    expect(chromeApi.__readSetting()).toBe(false);
+  });
+
   it('leaves the setting off when the user denies the permission request', async () => {
     /** 권한이 없는 설치. */
     const chromeApi = createChromeApi({ permissionGranted: false, permissionRequestGranted: false });

@@ -120,6 +120,8 @@ export function createYoutubeOverlayAdapter(
     async requestPermission() {
       // 이관 전에 요청하면 허용 직후의 권한이 첫 설정값으로 저장돼 검색만 허용해도 썸네일 버튼이 켜진다.
       await reconcileEnabled();
+      // 앞서 썸네일 버튼 켜기를 거부했다면 그 요청 시각이 남아 있을 수 있다. 지우지 않으면 이번 허용을 켜기 요청의 답으로 이어받는다.
+      await settingStore.writeEnableRequestedAt(null);
 
       return requestPermissionOnly();
     },
