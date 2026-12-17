@@ -128,8 +128,12 @@ function createInjectionEnvironment({
         get: vi.fn((_keys: unknown, callback: (items: Record<string, unknown>) => void) =>
           callback(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
         ),
+        remove: vi.fn((_key: string, callback: () => void) => callback()),
         set: vi.fn((items: Record<string, unknown>, callback: () => void) => {
-          setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+          if (YOUTUBE_OVERLAY_SETTING_STORAGE_KEY in items) {
+            setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+          }
+
           callback();
         }),
       },

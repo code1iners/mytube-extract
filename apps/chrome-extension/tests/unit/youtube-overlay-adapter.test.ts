@@ -3,7 +3,10 @@ import {
   YOUTUBE_HOST_PERMISSION,
   createYoutubeOverlayAdapter,
 } from '../../src/adapters/chrome/youtube-overlay';
-import { YOUTUBE_OVERLAY_SETTING_STORAGE_KEY } from '../../src/adapters/chrome/youtube-overlay-setting';
+import {
+  YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY,
+  YOUTUBE_OVERLAY_SETTING_STORAGE_KEY,
+} from '../../src/adapters/chrome/youtube-overlay-setting';
 
 describe('YouTube overlay adapter', () => {
   it('reads whether the optional YouTube host permission is granted', async () => {
@@ -205,6 +208,51 @@ describe('YouTube overlay adapter', () => {
     await expect(adapter.isEnabled()).resolves.toBe(true);
   });
 
+  it('still turns the thumbnail button on when the popup closed during the permission dialog and the user allowed it', async () => {
+    /** 권한 창이 떠 있는 동안 Popup이 닫혀 요청 callback이 돌아오지 않는 Chrome. */
+    const chromeApi = createChromeApi({
+      permissionGranted: false,
+      permissionRequestGranted: true,
+      requestCallbackLost: true,
+    });
+    /** 닫히기 전 Popup의 adapter. 요청은 끝나지 않는다. */
+    const closedPopupAdapter = createYoutubeOverlayAdapter(chromeApi);
+
+    void closedPopupAdapter.requestAndEnable();
+    await vi.waitFor(() => expect(chromeApi.permissions.request).toHaveBeenCalled());
+
+    // 다음에 Background나 다시 연 Popup이 읽을 때 켜진 상태로 이어진다.
+    /** Background의 adapter. */
+    const backgroundAdapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await expect(backgroundAdapter.isEnabled()).resolves.toBe(true);
+    expect(chromeApi.__readSetting()).toBe(true);
+  });
+
+  it('does not turn the thumbnail button on from an old unanswered request when the permission arrives later from the search', async () => {
+    /** 오래전에 답을 못 받은 켜기 요청이 남은 Chrome. */
+    const chromeApi = createChromeApi({
+      permissionGranted: false,
+      permissionRequestGranted: false,
+      requestCallbackLost: true,
+    });
+    /** 요청 시각을 조작할 수 있는 adapter. */
+    let now = 1_000_000;
+    const closedPopupAdapter = createYoutubeOverlayAdapter(chromeApi, undefined, () => now);
+
+    void closedPopupAdapter.requestAndEnable();
+    await vi.waitFor(() => expect(chromeApi.permissions.request).toHaveBeenCalled());
+
+    // 사용자는 거부했고, 한참 뒤 검색 화면에서 같은 권한을 허용한다.
+    now += 10 * 60 * 1000;
+    /** 검색 화면이 읽는 adapter. */
+    const searchAdapter = createYoutubeOverlayAdapter(chromeApi, undefined, () => now);
+
+    chromeApi.__grantPermissionOutside();
+
+    await expect(searchAdapter.isEnabled()).resolves.toBe(false);
+  });
+
   it('leaves the setting off when the user denies the permission request', async () => {
     /** 권한이 없는 설치. */
     const chromeApi = createChromeApi({ permissionGranted: false, permissionRequestGranted: false });
@@ -237,6 +285,7 @@ function createChromeApi({
   lastErrorDuring = 'all',
   permissionGranted,
   permissionRequestGranted = permissionGranted,
+  requestCallbackLost = false,
   sendMessageResponse = { ok: true },
   storedSetting,
 }: {
@@ -248,6 +297,8 @@ function createChromeApi({
   permissionGranted: boolean;
   /** 권한 요청 결과. */
   permissionRequestGranted?: boolean;
+  /** 권한 창이 떠 있는 동안 Popup이 닫혀 요청 callback이 돌아오지 않는지 여부. 권한 허용 결과는 Chrome에 반영된다. */
+  requestCallbackLost?: boolean;
   /** content script activation 응답. */
   sendMessageResponse?: { message?: string; ok: boolean };
   /** 처음 저장된 썸네일 버튼 설정. 없으면 설정값이 없는 설치다. */
@@ -272,6 +323,8 @@ function createChromeApi({
   let granted = permissionGranted;
   /** 저장된 썸네일 버튼 설정. */
   let setting = storedSetting;
+  /** 저장된 켜기 요청 시각. */
+  let enableRequestedAt: number | undefined;
   /** 저장·권한 요청 호출 순서를 비교하기 위한 카운터. */
   let sequence = 0;
   /** 마지막 설정 저장 순번. */
@@ -284,11 +337,28 @@ function createChromeApi({
     storage: {
       local: {
         get: vi.fn((_keys: unknown, callback: (items: Record<string, unknown>) => void) =>
-          callback(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
+          callback({
+            ...(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
+            ...(enableRequestedAt === undefined ? {} : { [YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY]: enableRequestedAt }),
+          }),
         ),
         set: vi.fn((items: Record<string, unknown>, callback: () => void) => {
-          setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
-          lastStorageWriteOrder = sequence++;
+          if (YOUTUBE_OVERLAY_SETTING_STORAGE_KEY in items) {
+            setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+            lastStorageWriteOrder = sequence++;
+          }
+
+          if (YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY in items) {
+            enableRequestedAt = items[YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY] as number;
+          }
+
+          callback();
+        }),
+        remove: vi.fn((key: string, callback: () => void) => {
+          if (key === YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY) {
+            enableRequestedAt = undefined;
+          }
+
           callback();
         }),
       },
@@ -308,6 +378,11 @@ function createChromeApi({
         ) => {
           lastPermissionRequestOrder = sequence++;
           granted = granted || permissionRequestGranted;
+
+          if (requestCallbackLost) {
+            return;
+          }
+
           activeCall = 'request';
           callback(permissionRequestGranted);
           activeCall = 'other';
@@ -316,6 +391,9 @@ function createChromeApi({
     },
     __permissionRequestOrder: () => lastPermissionRequestOrder,
     __readPermission: () => Promise.resolve(granted),
+    __grantPermissionOutside: () => {
+      granted = true;
+    },
     __readSetting: () => setting,
     __revokePermissionOutside: () => {
       granted = false;
@@ -326,6 +404,8 @@ function createChromeApi({
     __permissionRequestOrder(): number;
     /** 현재 권한 상태. */
     __readPermission(): Promise<boolean>;
+    /** Chrome이 권한을 허용한 것처럼 만든다. */
+    __grantPermissionOutside(): void;
     /** 저장된 설정. */
     __readSetting(): boolean | undefined;
     /** Chrome 확장 프로그램 설정에서 권한을 취소한 것처럼 만든다. */

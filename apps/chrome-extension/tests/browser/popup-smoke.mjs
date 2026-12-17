@@ -1107,13 +1107,13 @@ async function verifySettingsFlow(origin) {
     await expectSwitchChecked(overlaySwitch, false);
 
     /** 끄기 뒤 권한 상태. */
-    const removal = await page.evaluate(() => ({
+    const permissionAfterTurnOff = await page.evaluate(() => ({
       count: globalThis.__myTubeExtractYoutubePermissionRemoveCount ?? 0,
       granted: globalThis.__myTubeExtractYoutubePermissionGranted,
     }));
 
-    if (removal.count !== 0 || removal.granted !== true) {
-      throw new Error(`Expected the switch to keep the YouTube permission: ${JSON.stringify(removal)}`);
+    if (permissionAfterTurnOff.count !== 0 || permissionAfterTurnOff.granted !== true) {
+      throw new Error(`Expected the switch to keep the YouTube permission: ${JSON.stringify(permissionAfterTurnOff)}`);
     }
 
     await page.getByRole('button', { name: '뒤로' }).click();
@@ -1548,6 +1548,10 @@ async function installFakeChromeApi(page, options) {
           },
           set(items, callback) {
             setStorageItems(items);
+            callback();
+          },
+          remove(key, callback) {
+            delete globalThis.__myTubeExtractStoredOptions[key];
             callback();
           },
         },

@@ -7,6 +7,9 @@ import {
   createYoutubeOverlaySettingStore,
 } from './youtube-overlay-setting';
 
+/** 켜기 요청 뒤 허용 결과를 이어받을 수 있는 시간(ms). 권한 창에 답하는 데 걸리는 시간보다 넉넉하게 잡는다. */
+const ENABLE_REQUEST_VALID_MS = 2 * 60 * 1000;
+
 /** YouTube 선택 Host Permission. */
 export const YOUTUBE_HOST_PERMISSION = 'https://www.youtube.com/*';
 
@@ -29,6 +32,7 @@ export type YoutubeOverlayAdapter = {
 export function createYoutubeOverlayAdapter(
   chromeApi: typeof chrome = chrome,
   settingStore: YoutubeOverlaySettingStore = createYoutubeOverlaySettingStore(chromeApi),
+  now: () => number = Date.now,
 ): YoutubeOverlayAdapter {
   /** YouTube 선택 Host Permission 보유 여부를 읽는다. */
   function hasPermission(): Promise<boolean> {
@@ -59,25 +63,40 @@ export function createYoutubeOverlayAdapter(
     const stored = await settingStore.read();
 
     if (stored === null) {
+      // 설정값이 없는 기존 설치다. 현재 권한 보유 여부를 첫 설정값으로 삼는다.
       await settingStore.write(granted);
 
       return granted;
     }
 
     if (stored && !granted) {
+      // 켜 둔 뒤 권한이 밖에서 취소됐다. 설정도 꺼 둬야 이후 권한이 다시 허용돼도 되살아나지 않는다.
       await settingStore.write(false);
 
       return false;
     }
 
+    if (!stored && granted && (await hasRecentEnableRequest())) {
+      // 권한 창에 답하는 사이 Popup이 닫혀 켜기를 끝내지 못했다. 허용됐으니 이어서 켠다.
+      await settingStore.write(true);
+      await settingStore.writeEnableRequestedAt(null);
+
+      return true;
+    }
+
     return stored && granted;
   }
 
-  /** 설정 이관을 끝낸 뒤 YouTube 선택 Host Permission을 요청한다. */
-  async function requestPermission(): Promise<boolean> {
-    // 이관 전에 요청하면 허용 직후의 권한이 첫 설정값으로 저장돼 검색만 허용해도 썸네일 버튼이 켜진다.
-    await reconcileEnabled();
+  /** 방금 전에 Popup 스위치로 켜기를 요청했는지 확인한다. */
+  async function hasRecentEnableRequest(): Promise<boolean> {
+    /** 마지막 켜기 요청 시각. */
+    const requestedAt = await settingStore.readEnableRequestedAt();
 
+    return requestedAt !== null && now() - requestedAt <= ENABLE_REQUEST_VALID_MS;
+  }
+
+  /** YouTube 선택 Host Permission을 요청한다. 설정 이관은 호출 전에 끝나 있어야 한다. */
+  function requestPermissionOnly(): Promise<boolean> {
     return new Promise((resolve, reject) => {
       chromeApi.permissions.request(
         { origins: [YOUTUBE_HOST_PERMISSION] },
@@ -95,13 +114,25 @@ export function createYoutubeOverlayAdapter(
 
   return {
     isEnabled: reconcileEnabled,
-    requestPermission,
+    async requestPermission() {
+      // 이관 전에 요청하면 허용 직후의 권한이 첫 설정값으로 저장돼 검색만 허용해도 썸네일 버튼이 켜진다.
+      await reconcileEnabled();
+
+      return requestPermissionOnly();
+    },
     async requestAndEnable() {
-      if (!(await requestPermission())) {
+      // 권한 창 때문에 Popup이 닫혀 아래 쓰기가 실행되지 못해도, 허용됐다면 다음 읽기가 이 요청을 이어받는다.
+      await reconcileEnabled();
+      await settingStore.writeEnableRequestedAt(now());
+
+      if (!(await requestPermissionOnly())) {
+        await settingStore.writeEnableRequestedAt(null);
+
         return false;
       }
 
       await settingStore.write(true);
+      await settingStore.writeEnableRequestedAt(null);
 
       return new Promise((resolve, reject) => {
         chromeApi.runtime.sendMessage(

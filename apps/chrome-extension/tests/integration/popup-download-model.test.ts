@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DownloadJob } from '../../src/domain/download-job/download-job';
 import { DEFAULT_DOWNLOAD_OPTIONS } from '../../src/domain/download-options/download-options';
 import { createYoutubeOverlayAdapter } from '../../src/adapters/chrome/youtube-overlay';
-import { YOUTUBE_OVERLAY_SETTING_STORAGE_KEY } from '../../src/adapters/chrome/youtube-overlay-setting';
+import {
+  YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY,
+  YOUTUBE_OVERLAY_SETTING_STORAGE_KEY,
+} from '../../src/adapters/chrome/youtube-overlay-setting';
 import { DownloadJobSubmitError } from '../../src/adapters/chrome/download-jobs-bridge';
 import {
   type PopupDownloadModelDependencies,
@@ -68,6 +71,8 @@ function createFakeOverlayChrome({
   let granted = permissionGranted;
   /** 저장된 썸네일 버튼 설정. */
   let setting = storedSetting;
+  /** 저장된 켜기 요청 시각. */
+  let enableRequestedAt: number | undefined;
 
   return {
     permissions: {
@@ -85,10 +90,24 @@ function createFakeOverlayChrome({
     storage: {
       local: {
         get: vi.fn((_keys: unknown, callback: (items: Record<string, unknown>) => void) =>
-          callback(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
+          callback({
+            ...(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
+            ...(enableRequestedAt === undefined ? {} : { [YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY]: enableRequestedAt }),
+          }),
         ),
+        remove: vi.fn((_key: string, callback: () => void) => {
+          enableRequestedAt = undefined;
+          callback();
+        }),
         set: vi.fn((items: Record<string, unknown>, callback: () => void) => {
-          setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+          if (YOUTUBE_OVERLAY_SETTING_STORAGE_KEY in items) {
+            setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+          }
+
+          if (YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY in items) {
+            enableRequestedAt = items[YOUTUBE_OVERLAY_ENABLE_REQUESTED_AT_STORAGE_KEY] as number;
+          }
+
           callback();
         }),
       },

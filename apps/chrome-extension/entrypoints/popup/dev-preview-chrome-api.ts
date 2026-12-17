@@ -208,6 +208,11 @@ function createDevPreviewChromeApi({
           setStorageItems(items);
           callback?.();
         },
+        remove(key: string, callback?: () => void) {
+          delete currentOptions[key];
+          storage.setItem(DEV_PREVIEW_STORAGE_KEY, JSON.stringify(currentOptions));
+          callback?.();
+        },
       },
       onChanged: {
         addListener(listener: StorageChangeListener) {
