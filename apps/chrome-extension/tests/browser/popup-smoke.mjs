@@ -30,6 +30,8 @@ const realApiBaseUrl =
 const fakeThumbnailPng = fs.readFileSync(path.resolve('public/icon-128.png'));
 /** 저장해 둔 YouTube 검색 결과 페이지. 스모크가 실제 YouTube 검색을 부르지 않게 한다. */
 const fakeSearchPageHtml = fs.readFileSync(path.resolve('tests/fixtures/youtube-search/results.html'), 'utf8');
+/** 저장해 둔 결과 없음 검색 페이지. */
+const fakeNoResultsPageHtml = fs.readFileSync(path.resolve('tests/fixtures/youtube-search/no-results.html'), 'utf8');
 /** 지정하면 상태별 Popup 스크린샷을 라이트·다크로 이 폴더에 남긴다. */
 const screenshotDirectory =
   process.env.MYTUBE_EXTRACT_POPUP_SCREENSHOT_DIR ?? process.env.MEDIA_NEST_POPUP_SCREENSHOT_DIR ?? '';
@@ -110,6 +112,12 @@ const staticServer = await createStaticServer(extensionOutputRoot);
   /** 검색 결과 요청 flow에서 수집한 fake API 요청 본문. */
   const searchRequestBodies = await verifySearchRequestFlow(staticServer.origin);
   console.error('[popup-smoke] search result request and stage flow ok');
+  await verifySearchFailureAndRestoreFlow(staticServer.origin);
+  console.error('[popup-smoke] search empty, failure and reopen flow ok');
+  await verifySearchPermissionResumeFlow(staticServer.origin);
+  console.error('[popup-smoke] search permission resume flow ok');
+  await verifySearchNoticeZoom200Flow(staticServer.origin);
+  console.error('[popup-smoke] search notice 200% zoom flow ok');
   await verifyZoom200Flow(staticServer.origin);
   console.error('[popup-smoke] 200% zoom flow ok');
 
@@ -1319,6 +1327,257 @@ async function verifySearchRequestFlow(origin) {
   }
 }
 
+/** 검색 결과 페이지 요청에 상태별 가짜 응답을 돌려주는 route handler를 만든다. */
+function createSearchRouteHandler(searchPage) {
+  return async (route) => {
+    searchPage.requestCount += 1;
+    searchPage.queries.push(new URL(route.request().url()).searchParams.get('search_query'));
+
+    if (searchPage.mode === 'network-failed') {
+      await route.abort('failed');
+      return;
+    }
+
+    /** 이번 응답의 상태·본문. */
+    const response =
+      searchPage.mode === 'empty'
+        ? { body: fakeNoResultsPageHtml, status: 200 }
+        : searchPage.mode === 'page-unreadable'
+          ? { body: 'temporarily unavailable', status: 503 }
+          : { body: fakeSearchPageHtml, status: 200 };
+
+    await route.fulfill({
+      ...response,
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  };
+}
+
+/** 검색 화면의 결과 줄 목록. */
+function searchResultRows(page) {
+  return page.getByRole('list', { name: '검색 결과' }).getByRole('listitem');
+}
+
+/** 결과 없음 → 네트워크 실패 → 페이지 읽기 실패 → 다시 시도, Popup을 다시 열었을 때의 시작 화면을 가짜 결과 페이지로 확인한다. */
+async function verifySearchFailureAndRestoreFlow(origin) {
+  /** Browser instance. */
+  const browser = await chromium.launch();
+
+  try {
+    /** Browser page. */
+    const page = await browser.newPage({ viewport: { width: 360, height: 600 } });
+    /** 가짜 검색 결과 페이지의 현재 응답 상태와 받은 요청 수. */
+    const searchPage = { mode: 'empty', queries: [], requestCount: 0 };
+
+    await routeYoutubeThumbnails(page, { available: true });
+    await page.route('https://www.youtube.com/results**', createSearchRouteHandler(searchPage));
+    await installFakeChromeApi(page, {
+      currentTabTitle: 'Example',
+      currentTabUrl: 'https://example.com/',
+      youtubePermissionGranted: true,
+    });
+    await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+
+    // 영상 탭도 마지막 검색도 없으면 붙여넣기 칸이 보인다.
+    await page.locator('.paste-field').waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+
+    /** 검색칸. */
+    const searchInput = page.getByRole('textbox', { name: 'YouTube 검색' });
+
+    // 결과 없음은 실패와 다른 문구이고 다시 시도 없이 YouTube 검색만 권한다.
+    await searchInput.fill('결과가 없는 검색어');
+    await page.keyboard.press('Enter');
+    await expectSearchState(page, 'empty');
+    await page.getByRole('heading', { name: '검색 결과가 없어요' }).waitFor({ timeout: 10000 });
+    await page.getByText('다른 검색어로 찾아보세요.', { exact: true }).waitFor({ timeout: 10000 });
+    await expectLiveText(page, '검색 결과가 없어요. 다른 검색어로 찾아보세요.');
+
+    if ((await page.getByRole('button', { name: '다시 시도' }).count()) !== 0) {
+      throw new Error('Expected no retry button when the search has no results.');
+    }
+
+    /** YouTube에서 검색 링크가 여는 주소와 탭. */
+    const youtubeSearchLink = await page.getByRole('link', { name: 'YouTube에서 검색' }).evaluate((link) => ({
+      page: new URL(link.href).origin + new URL(link.href).pathname,
+      query: new URL(link.href).searchParams.get('search_query'),
+      target: link.target,
+    }));
+
+    if (
+      youtubeSearchLink.page !== 'https://www.youtube.com/results' ||
+      youtubeSearchLink.query !== '결과가 없는 검색어' ||
+      youtubeSearchLink.target !== '_blank'
+    ) {
+      throw new Error(`Expected the link to open the same YouTube search in a new tab, got ${JSON.stringify(youtubeSearchLink)}`);
+    }
+
+    await expectNoHorizontalOverflow(page);
+    await saveThemedScreenshots(page, 'popup-search-empty');
+
+    // 네트워크 실패는 연결 안내와 다시 시도·YouTube에서 검색을 보인다.
+    searchPage.mode = 'network-failed';
+    await searchInput.fill('토마토 파스타 만들기');
+    await page.keyboard.press('Enter');
+    await expectSearchState(page, 'network-failed');
+    await page.getByRole('heading', { name: '검색 결과를 가져오지 못했어요' }).waitFor({ timeout: 10000 });
+    await page.getByText('인터넷 연결을 확인하고 다시 시도해 주세요.', { exact: true }).waitFor({ timeout: 10000 });
+    await page.getByRole('link', { name: 'YouTube에서 검색' }).waitFor({ timeout: 10000 });
+    await expectNoHorizontalOverflow(page);
+    await saveThemedScreenshots(page, 'popup-search-network-failed');
+
+    // 페이지 읽기 실패는 같은 화면에 다른 이유를 적는다.
+    searchPage.mode = 'page-unreadable';
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await expectSearchState(page, 'page-unreadable');
+    await page.getByText('잠시 후 다시 시도하거나 YouTube에서 검색해 주세요.', { exact: true }).waitFor({ timeout: 10000 });
+    await saveThemedScreenshots(page, 'popup-search-page-unreadable');
+
+    // 실패해도 주소 붙여넣기는 쓸 수 있고, 마지막 검색은 그대로 남는다.
+    await searchInput.fill('https://youtu.be/abc123_DEF0');
+    await page.keyboard.press('Enter');
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+
+    if (!(await page.locator('figure.stage img').getAttribute('src'))?.includes('abc123_DEF0')) {
+      throw new Error('Expected the pasted address video on the stage after a failed search.');
+    }
+
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+    await expectSearchState(page, 'page-unreadable');
+
+    // 다시 시도는 같은 검색어로 검색해 결과를 보인다.
+    searchPage.mode = 'results';
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await searchResultRows(page).first().waitFor({ timeout: 10000 });
+
+    if ((await searchResultRows(page).count()) !== 20) {
+      throw new Error(`Expected 20 search results after retrying, got ${await searchResultRows(page).count()}`);
+    }
+
+    // 다시 시도는 검색칸에 남은 값이 아니라 마지막으로 검색한 검색어를 쓴다.
+    if (searchPage.queries.at(-1) !== '토마토 파스타 만들기') {
+      throw new Error(`Expected the retry to search the last query, got ${searchPage.queries.at(-1)}`);
+    }
+
+    // Popup을 다시 열면(같은 브라우저 세션) 영상 탭이 아닐 때 마지막 검색 결과가 바로 보이고 다시 검색하지 않는다.
+    /** 다시 열기 전까지 받은 검색 요청 수. */
+    const requestCountBeforeReopen = searchPage.requestCount;
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expectSearchState(page, 'results');
+    await searchResultRows(page).first().waitFor({ timeout: 10000 });
+
+    if ((await searchInput.inputValue()) !== '토마토 파스타 만들기') {
+      throw new Error(`Expected the last query in the search box, got ${await searchInput.inputValue()}`);
+    }
+
+    if (searchPage.requestCount !== requestCountBeforeReopen) {
+      throw new Error('Expected reopening not to search again.');
+    }
+
+    await saveThemedScreenshots(page, 'popup-search-reopened');
+
+    // YouTube 영상 탭에서 다시 열면 그 영상이 무대에 보이고, 돋보기를 누르면 마지막 검색 결과가 보인다.
+    await page.evaluate(() => sessionStorage.setItem('__myTubeExtractCurrentTabUrl', 'https://www.youtube.com/watch?v=tabVID00001'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+
+    if (!(await page.locator('figure.stage img').getAttribute('src'))?.includes('tabVID00001')) {
+      throw new Error('Expected the YouTube tab video on the stage.');
+    }
+
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+    await expectSearchState(page, 'results');
+    await searchResultRows(page).first().waitFor({ timeout: 10000 });
+  } finally {
+    await browser.close();
+  }
+}
+
+/** 권한 창 때문에 Popup이 닫혔다 다시 열리면 같은 검색어로 이어서 검색하는지 확인한다. */
+async function verifySearchPermissionResumeFlow(origin) {
+  /** Browser instance. */
+  const browser = await chromium.launch();
+
+  try {
+    /** Browser page. */
+    const page = await browser.newPage({ viewport: { width: 360, height: 600 } });
+    /** 가짜 검색 결과 페이지의 현재 응답 상태와 받은 요청 수. */
+    const searchPage = { mode: 'results', queries: [], requestCount: 0 };
+    await routeYoutubeThumbnails(page, { available: true });
+    await page.route('https://www.youtube.com/results**', createSearchRouteHandler(searchPage));
+    await installFakeChromeApi(page, {
+      currentTabTitle: 'Example',
+      currentTabUrl: 'https://example.com/',
+      holdPermissionRequest: true,
+    });
+    await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+    await page.getByRole('textbox', { name: 'YouTube 검색' }).fill('토마토 파스타 만들기');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: '허용하고 검색' }).click();
+
+    // 권한 창이 뜨면 Popup이 닫힌다. 사용자가 그 창에서 허용했다고 보고 Popup을 다시 연다.
+    await page.evaluate(() => sessionStorage.setItem('__myTubeExtractPermission', '1'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expectSearchState(page, 'results');
+    await searchResultRows(page).first().waitFor({ timeout: 10000 });
+
+    if (searchPage.queries.length !== 1 || searchPage.queries[0] !== '토마토 파스타 만들기') {
+      throw new Error(`Expected the stored query to be searched once, got ${JSON.stringify(searchPage.queries)}`);
+    }
+
+    if ((await page.getByRole('textbox', { name: 'YouTube 검색' }).inputValue()) !== '토마토 파스타 만들기') {
+      throw new Error('Expected the stored query in the search box.');
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+/** 200% 확대에서 결과 없음과 실패 화면의 조작이 가려지거나 잘리지 않는지 확인한다. */
+async function verifySearchNoticeZoom200Flow(origin) {
+  /** Browser instance. */
+  const browser = await chromium.launch();
+
+  try {
+    /** 200% 확대 Popup page. */
+    const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 360, height: 300 } });
+    /** 가짜 검색 결과 페이지의 현재 응답 상태와 받은 요청 수. */
+    const searchPage = { mode: 'empty', queries: [], requestCount: 0 };
+
+    await routeYoutubeThumbnails(page, { available: true });
+    await page.route('https://www.youtube.com/results**', createSearchRouteHandler(searchPage));
+    await installFakeChromeApi(page, {
+      currentTabTitle: 'Example',
+      currentTabUrl: 'https://example.com/',
+      youtubePermissionGranted: true,
+    });
+    await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+
+    /** 검색칸. */
+    const searchInput = page.getByRole('textbox', { name: 'YouTube 검색' });
+
+    for (const [mode, state] of [['empty', 'empty'], ['network-failed', 'network-failed'], ['page-unreadable', 'page-unreadable']]) {
+      searchPage.mode = mode;
+      await searchInput.fill(`확대 검사 ${mode}`);
+      await page.keyboard.press('Enter');
+      await expectSearchState(page, state);
+      await expectControlsReachable(page, `search ${state}`);
+      await saveScreenshot(page, `popup-zoom200-search-${state}-light.png`);
+    }
+
+    // 확대한 채로 다시 시도해도 결과 목록의 조작이 가려지지 않는다.
+    searchPage.mode = 'results';
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await searchResultRows(page).first().waitFor({ timeout: 10000 });
+    await expectControlsReachable(page, 'search results');
+  } finally {
+    await browser.close();
+  }
+}
+
 /** 검색 화면의 상태를 기다린다. */
 async function expectSearchState(page, expectedState) {
   await page.locator(`main[data-view="search"][data-search="${expectedState}"]`).waitFor({ timeout: 10000 });
@@ -1727,10 +1986,16 @@ async function installFakeChromeApi(page, options) {
     globalThis.__myTubeExtractStoredOptions = chromeOptions.storedOptions;
     globalThis.__myTubeExtractDownloadUrl = null;
     globalThis.__myTubeExtractDownloadFilename = null;
+    // 같은 탭에서 페이지를 다시 읽으면 Popup을 다시 연 것과 같다. 세션 저장소와 권한은 sessionStorage로 이어진다.
+    /** 이전에 남은 권한 상태. */
+    const storedPermission = sessionStorage.getItem('__myTubeExtractPermission');
+
     globalThis.__myTubeExtractYoutubePermissionGranted =
-      chromeOptions.youtubePermissionGranted ?? false;
+      storedPermission === null ? (chromeOptions.youtubePermissionGranted ?? false) : storedPermission === '1';
     globalThis.__myTubeExtractCurrentTabUrl =
-      chromeOptions.currentTabUrl ?? 'https://www.youtube.com/watch?v=abc123_DEF0';
+      sessionStorage.getItem('__myTubeExtractCurrentTabUrl') ??
+      chromeOptions.currentTabUrl ??
+      'https://www.youtube.com/watch?v=abc123_DEF0';
     globalThis.__myTubeExtractCurrentTabTitle = chromeOptions.currentTabTitle ?? 'YouTube';
 
     /** storage 값을 쓰고 onChanged listener에게 알린다. */
@@ -1858,6 +2123,21 @@ async function installFakeChromeApi(page, options) {
             callback();
           },
         },
+        session: {
+          get(key, callback) {
+            /** 브라우저 세션 동안 남은 값. */
+            const stored = JSON.parse(sessionStorage.getItem('__myTubeExtractSessionStorage') ?? '{}');
+
+            callback({ [key]: stored[key] });
+          },
+          set(items, callback) {
+            /** 브라우저 세션 동안 남은 값. */
+            const stored = JSON.parse(sessionStorage.getItem('__myTubeExtractSessionStorage') ?? '{}');
+
+            sessionStorage.setItem('__myTubeExtractSessionStorage', JSON.stringify({ ...stored, ...items }));
+            callback();
+          },
+        },
         onChanged: {
           addListener(listener) {
             storageChangeListeners.push(listener);
@@ -1900,6 +2180,7 @@ async function installFakeChromeApi(page, options) {
           /** 사용자가 Chrome 권한 창에서 고른 답을 반영한다. */
           function answer(granted) {
             globalThis.__myTubeExtractYoutubePermissionGranted = granted;
+            sessionStorage.setItem('__myTubeExtractPermission', granted ? '1' : '0');
             callback(granted);
           }
 

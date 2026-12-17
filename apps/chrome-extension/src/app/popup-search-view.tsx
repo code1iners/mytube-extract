@@ -5,6 +5,13 @@ import { type PopupSearchSnapshot, type SearchResultRequest } from '../features/
 import { ModeToggle, QualityBars, VideoThumbnail } from './popup-controls';
 import { PopupIcon } from './popup-icons';
 
+/** 결과 없음과 실패 화면의 제목·이유. 실패 이유는 원인별로 한 줄이고 화면 구성과 버튼은 같다. */
+const SEARCH_NOTICES = {
+  empty: { reason: '다른 검색어로 찾아보세요.', title: '검색 결과가 없어요' },
+  'network-failed': { reason: '인터넷 연결을 확인하고 다시 시도해 주세요.', title: '검색 결과를 가져오지 못했어요' },
+  'page-unreadable': { reason: '잠시 후 다시 시도하거나 YouTube에서 검색해 주세요.', title: '검색 결과를 가져오지 못했어요' },
+} as const;
+
 /** 검색 중 목록 자리를 채울 줄 수. 스크롤 없이 Popup 높이에 들어가는 만큼이다. */
 const LOADING_ROW_COUNT = 5;
 
@@ -80,13 +87,14 @@ export function PopupSearchView(props: {
           {draft ? <button aria-label="검색어 지우기" className="icon-button" type="button" onClick={handleClear}><PopupIcon name="x" /></button> : null}
         </form>
       </header>
-      {state.kind === 'permission' ? null : <div className="search-options">
+      {state.kind === 'permission' || isNoticeState(state) ? null : <div className="search-options">
         <ModeToggle disabled={false} mode={props.mode} onChange={props.onModeChange} />
         <QualityBars disabled={false} mode={props.mode} value={props.quality} onChange={props.onQualityChange} />
       </div>}
       {props.saveProblem ? <p className="stage-problem" role="alert"><PopupIcon name="alert" /><span>{props.saveProblem}</span></p> : null}
     </div>
     {state.kind === 'permission' ? <AccessGuide onAllow={() => props.onAllowAccess(draft)} /> : null}
+    {isNoticeState(state) ? <SearchNotice kind={state.kind} query={props.search.query} onRetry={() => props.onSubmit(props.search.query)} /> : null}
     {state.kind === 'loading' ? <LoadingRows /> : null}
     {state.kind === 'results' ? <SearchResultList query={props.search.query} requests={props.requests} videos={state.videos} onOpen={props.onOpen} onRequest={props.onRequest} /> : null}
     <p aria-live="polite" className="visually-hidden" role="status">{getSearchAnnouncement(state)}</p>
@@ -100,6 +108,32 @@ function AccessGuide(props: { /** 허용하고 검색. */ onAllow: () => void })
     <h1 className="search-guide__title">YouTube 접근을 허용해 주세요</h1>
     <p className="search-guide__text">검색 결과를 가져올 때 필요해요. 로그인 정보는 보내지 않아요.</p>
     <button className="search-guide__action" type="button" onClick={props.onAllow}>허용하고 검색</button>
+  </section>;
+}
+
+/** 결과 없음이나 실패를 알리는 상태인지 확인한다. */
+function isNoticeState(state: PopupSearchState): state is Extract<PopupSearchState, { kind: keyof typeof SEARCH_NOTICES }> {
+  return state.kind === 'empty' || state.kind === 'network-failed' || state.kind === 'page-unreadable';
+}
+
+/**
+ * 결과 없음·검색 실패 안내. 둘은 문구로 구분하고, 실패에서만 `다시 시도`를 둔다.
+ * 어느 쪽이든 같은 검색어를 YouTube에서 이어서 찾을 수 있고, 검색칸의 주소 입력과 뒤로 버튼은 그대로 쓸 수 있다.
+ */
+function SearchNotice(props: { /** 안내 종류. */ kind: keyof typeof SEARCH_NOTICES; /** 마지막으로 검색한 검색어. */ query: string; /** 같은 검색어로 다시 검색한다. */ onRetry: () => void }) {
+  /** 안내 문구. */
+  const notice = SEARCH_NOTICES[props.kind];
+  /** 실패 안내인지 여부. */
+  const failed = props.kind !== 'empty';
+
+  return <section className="search-guide search-notice" data-notice={props.kind}>
+    <PopupIcon className={failed ? 'search-guide__icon is-failed' : 'search-guide__icon'} name={failed ? 'alert' : 'search'} />
+    <h1 className="search-guide__title">{notice.title}</h1>
+    <p className="search-guide__text">{notice.reason}</p>
+    <div className="search-notice__actions">
+      {failed ? <button className="search-guide__action" type="button" onClick={props.onRetry}><PopupIcon name="retry" />다시 시도</button> : null}
+      <a className="search-more" href={buildYoutubeSearchPageUrl(props.query)} rel="noreferrer" target="_blank"><PopupIcon name="external" />YouTube에서 검색</a>
+    </div>
   </section>;
 }
 
@@ -163,5 +197,6 @@ function getSearchAnnouncement(state: PopupSearchState): string {
   if (state.kind === 'permission') return '검색하려면 YouTube 접근을 허용해 주세요';
   if (state.kind === 'loading') return '검색 중';
   if (state.kind === 'results') return `검색 결과 ${state.videos.length}개`;
+  if (isNoticeState(state)) return `${SEARCH_NOTICES[state.kind].title}. ${SEARCH_NOTICES[state.kind].reason}`;
   return '';
 }

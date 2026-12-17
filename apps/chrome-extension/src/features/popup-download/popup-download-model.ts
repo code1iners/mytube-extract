@@ -5,6 +5,10 @@ import {
   createDownloadJobsBridge,
 } from '../../adapters/chrome/download-jobs-bridge';
 import { type DownloadsAdapter, createDownloadsAdapter } from '../../adapters/chrome/downloads';
+import {
+  type PopupSearchSessionAdapter,
+  createPopupSearchSessionAdapter,
+} from '../../adapters/chrome/popup-search-session';
 import { type StorageAdapter, createStorageAdapter } from '../../adapters/chrome/storage';
 import { type TabsAdapter, createTabsAdapter } from '../../adapters/chrome/tabs';
 import {
@@ -59,6 +63,7 @@ import {
   isStagePhaseProblem,
   parseYoutubeTabTitle,
 } from '../../domain/popup-state/popup-state';
+import { type StoredPopupSearch } from '../../domain/youtube-search/youtube-search';
 import { buildTitleFilenameStem, sanitizeFilenameStem } from '../../shared/sanitize-filename';
 import {
   type PopupRecentRequest,
@@ -98,6 +103,8 @@ export type PopupDownloadModelDependencies = {
   youtubeSearch: YoutubeSearchAdapter;
   /** 최근 요청의 다시 다운로드에 쓰는 Chrome downloads adapter. */
   downloads: DownloadsAdapter;
+  /** 마지막 검색어와 결과를 브라우저 세션 동안 남기는 저장소. */
+  searchSession: PopupSearchSessionAdapter;
 };
 
 /** job에 보관 일수가 없을 때 안내할 완료 파일 보관 일수. */
@@ -289,6 +296,7 @@ export function createChromePopupDownloadModel(): PopupDownloadModel {
     youtubeOverlay: createYoutubeOverlayAdapter(),
     downloads: createDownloadsAdapter(),
     youtubeSearch: createYoutubeSearchAdapter(),
+    searchSession: createPopupSearchSessionAdapter(),
   });
 }
 
@@ -721,6 +729,20 @@ export function createPopupDownloadModel(
         sourceUrl: tabSourceUrl,
       };
 
+      /** 브라우저 세션에 남은 마지막 검색. 없거나 읽지 못하면 null이다. */
+      let lastSearch: StoredPopupSearch | null = null;
+
+      try {
+        lastSearch = await dependencies.searchSession.load();
+      } catch {
+        // 마지막 검색을 읽지 못하면 처음 검색하는 것처럼 시작한다.
+      }
+
+      // 검색 화면이 마지막 검색어로 열리도록 화면을 바꾸기 전에 검색 상태를 먼저 채운다.
+      if (lastSearch) {
+        await popupSearch.restore(lastSearch);
+      }
+
       /** Background가 저장해 둔 최근 job 목록. */
       let jobs: DownloadJob[] = [];
 
@@ -738,6 +760,8 @@ export function createPopupDownloadModel(
         options: hasUserInteracted ? snapshot.options : options,
         // 초기화 중 사용자가 이미 권한을 바꿨다면 그 결과가 더 최신이다.
         youtubeOverlay: snapshot.youtubeOverlay.status !== 'checking' ? snapshot.youtubeOverlay : youtubeOverlay,
+        // YouTube 영상 탭이면 그 영상이 우선이고, 아니면 마지막 검색 화면에서 이어 간다. 사용자가 이미 화면을 옮겼다면 건드리지 않는다.
+        view: lastSearch && !tabVideo && !hasUserInteracted && snapshot.view === 'main' ? 'search' : snapshot.view,
       });
       isInitialized = true;
     },

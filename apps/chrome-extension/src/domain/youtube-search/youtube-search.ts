@@ -58,3 +58,70 @@ export const YOUTUBE_SEARCH_PAGE_URL = 'https://www.youtube.com/results';
 export function buildYoutubeSearchPageUrl(query: string): string {
   return `${YOUTUBE_SEARCH_PAGE_URL}?${new URLSearchParams({ search_query: query })}`;
 }
+
+/** 브라우저 세션에 남기는 마지막 검색. 검색 기록 목록이 아니라 하나뿐이다. */
+export type StoredPopupSearch = {
+  /** 마지막으로 검색하려 한 검색어. */
+  query: string;
+  /** 그 검색어의 결과. 권한 창이나 검색 중에 Popup이 닫혀 결과를 받지 못했으면 null이다. */
+  result: YoutubeSearchResult | null;
+};
+
+/** 문자열이거나 null인 값인지 확인한다. */
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+/** 저장소에서 읽은 영상 항목이 검색 결과 영상의 모양인지 확인한다. */
+function isStoredVideo(value: unknown): value is YoutubeSearchVideo {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  /** 항목의 필드 맵. */
+  const video = value as Record<string, unknown>;
+
+  return (
+    typeof video.videoId === 'string' &&
+    typeof video.title === 'string' &&
+    isNullableString(video.channelName) &&
+    isNullableString(video.duration) &&
+    isNullableString(video.viewCount) &&
+    isNullableString(video.publishedTime)
+  );
+}
+
+/** 저장소에서 읽은 값을 마지막 검색으로 해석한다. 다른 버전이 남긴 값처럼 모양이 맞지 않으면 null이다. */
+export function parseStoredPopupSearch(value: unknown): StoredPopupSearch | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+
+  /** 저장된 값의 필드 맵. */
+  const stored = value as Record<string, unknown>;
+
+  if (typeof stored.query !== 'string' || !stored.query.trim()) {
+    return null;
+  }
+
+  if (stored.result === null || stored.result === undefined) {
+    return { query: stored.query, result: null };
+  }
+
+  if (typeof stored.result !== 'object') {
+    return null;
+  }
+
+  /** 저장된 결과의 필드 맵. */
+  const result = stored.result as Record<string, unknown>;
+
+  if (result.kind === 'empty' || result.kind === 'network-failed' || result.kind === 'page-unreadable') {
+    return { query: stored.query, result: { kind: result.kind } };
+  }
+
+  if (result.kind === 'results' && Array.isArray(result.videos) && result.videos.every(isStoredVideo)) {
+    return { query: stored.query, result: { kind: 'results', videos: result.videos } };
+  }
+
+  return null;
+}

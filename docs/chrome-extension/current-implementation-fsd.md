@@ -15,7 +15,7 @@
 - `src/features/popup-download/popup-download-model.ts`는 popup 초기화, 형식·품질 저장/로드, 활성 탭 자동 읽기, YouTube URL 입력 검증, 무대 원본(`StageSource`)·진행 단계(`StagePhase`)·화면(`PopupView`) 도출, Background job bridge를 통한 제출, 최근 요청 행동, YouTube Overlay 권한 켜기·끄기 상태 전이를 담당한다.
 - `src/domain/popup-state/`는 Popup 상태 문장과 무대 타입을, `src/domain/recent-request/`는 최근 요청 표시 상태·행동 도출을 담당한다.
 - `src/adapters/chrome/`는 `chrome.storage`, `chrome.downloads`, `chrome.tabs`, `chrome.permissions` callback API를 Promise 기반 adapter로 감싼다.
-- `src/adapters/youtube/youtube-search.ts`는 YouTube 검색 결과 페이지를 요청해 영상 목록으로 읽고(ADR 0003), `src/features/popup-download/popup-search.ts`는 검색 상태·권한 안내·늦은 응답 폐기를 담당한다. 검색 화면은 `src/app/popup-search-view.tsx`가 그린다. API 서버와 Background는 검색에 관여하지 않는다.
+- `src/adapters/youtube/youtube-search.ts`는 YouTube 검색 결과 페이지를 요청해 영상 목록으로 읽고(ADR 0003), `src/features/popup-download/popup-search.ts`는 검색 상태·권한 안내·늦은 응답 폐기·마지막 검색의 저장과 복원을 담당하고, `src/adapters/chrome/popup-search-session.ts`가 마지막 검색을 `chrome.storage.session`에 남긴다. 검색 화면은 `src/app/popup-search-view.tsx`가 그린다. API 서버와 Background는 검색에 관여하지 않는다.
 - `src/features/youtube-overlay/`는 카드 URL·파일명·runtime message 계약, Shadow Root Overlay(형식 아이콘·품질 막대·카드 상태 배지)와 전역 Toast, 저장된 최근 요청으로 카드 상태를 고르는 tracker(`youtube-overlay-card-status.ts`)를 소유한다.
 - `src/domain/download-options/`, `src/services/mytube-extract/`는 Chrome runtime 없이 테스트 가능한 YouTube URL 검증/정규화와 API URL 생성을 담당한다.
 - `public/icon-*.png`는 WXT가 generated manifest icon으로 발견해 build output에 복사한다.
@@ -25,7 +25,7 @@
 
 ### Popup 진입과 무대
 
-- 사용자가 확장 아이콘을 누르면 popup이 항상 `main`(무대) 화면으로 열린다. `recent`·`search`·`settings`는 라우트가 아닌 Popup 내부 상태다.
+- 사용자가 확장 아이콘을 누르면 활성 탭이 YouTube 영상이면 `main`(무대)으로 열린다. 영상 탭이 아니고 브라우저 세션에 마지막 검색이 남아 있으면 `search` 화면으로, 둘 다 아니면 붙여넣기 칸이 있는 `main`으로 열린다. `recent`·`search`·`settings`는 라우트가 아닌 Popup 내부 상태다.
 - Popup은 열릴 때 활성 탭 URL과 제목을 한 번 읽는다. 지원 YouTube 주소이면 원본으로 지정하고 무대(`StageSource.kind = 'tab'`)에 16:9 썸네일과 제목을 올린다. 별도 현재 탭 버튼은 없다.
 - 현재 탭이 YouTube가 아니면 무대 자리에 붙여넣기 칸(`empty`)을 보여 준다. 붙여넣기와 직접 입력은 같은 `sourceUrl` 갱신 경로를 쓰며, 유효하면 `pasted` 원본이 된다. YouTube 탭에서도 다른 주소를 붙여넣어 원본을 바꿀 수 있다.
 - 붙여넣기 칸이 비어 있으면 입력칸 안에 붙여넣기 단축키 키캡(macOS `⌘` `V`, 그 밖 `Ctrl` `V`)을 장식으로 보이고, 입력이 시작되면 숨긴다.
@@ -98,8 +98,11 @@ API base URL은 `WXT_MYTUBE_EXTRACT_API_BASE_URL` 환경 변수로 정하며 pop
 ### Popup 검색
 
 - 헤더의 돋보기가 Popup 전체를 `search` 화면으로 바꾸고 검색칸에 포커스를 준다. 뒤로 버튼은 무대와 돋보기 포커스로 돌아간다. Enter를 눌렀을 때만 검색하고, 빈 검색어는 무시한다. 지우기 버튼은 검색칸만 비우고 보던 결과는 남긴다.
-- 검색 상태(`PopupSearchState`)는 `idle` → (`permission`) → `loading` → `results`·`empty`·`network-failed`·`page-unreadable`이다. 새 검색을 시작하면 이전 검색의 늦은 응답은 버린다. 지금 화면은 `empty`·`network-failed`·`page-unreadable`의 안내를 아직 보이지 않는다.
-- YouTube 접근 권한이 없으면 검색하지 않고 안내를 먼저 보인다. `허용하고 검색`을 누를 때만 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 거부하면 안내에 남는다. 썸네일 버튼 설정은 바뀌지 않는다.
+- 검색 상태(`PopupSearchState`)는 `idle` → (`permission`) → `loading` → `results`·`empty`·`network-failed`·`page-unreadable`이다. 새 검색을 시작하면 이전 검색의 늦은 응답은 버린다.
+- `empty`는 `검색 결과가 없어요`와 `다른 검색어로 찾아보세요.`, `YouTube에서 검색` 링크를 보인다. `network-failed`는 `검색 결과를 가져오지 못했어요`와 `인터넷 연결을 확인하고 다시 시도해 주세요.`, `page-unreadable`은 같은 제목과 `잠시 후 다시 시도하거나 YouTube에서 검색해 주세요.`를 보이고, 둘 다 `다시 시도`(검색칸이 아니라 마지막으로 검색한 검색어로 다시 검색)와 `YouTube에서 검색`을 둔다. `YouTube에서 검색`은 같은 검색어의 YouTube 검색 페이지를 새 탭에 연다. 안내 화면에서도 검색칸의 영상 주소 입력과 뒤로 버튼은 그대로 쓸 수 있고, 안내 화면에는 형식·품질 칸을 보이지 않는다.
+- 마지막 검색어와 결과(결과 없음·실패 포함)는 `chrome.storage.session`의 키 `popupSearch` 하나에 덮어쓴다. 검색 기록 목록은 없고 브라우저를 끄면 지워진다. 영상 주소를 검색칸에 넣어 무대로 올린 입력과 늦게 도착해 버린 응답은 저장하지 않는다. 저장하거나 읽지 못해도 검색은 계속된다.
+- 복원: Popup을 열 때 저장된 검색이 있으면 검색 상태를 먼저 채운다. 결과가 저장돼 있으면 다시 검색하지 않고 그대로 보인다. 검색어만 저장돼 있으면(권한 창이나 검색 중에 Popup이 닫혔다) 권한이 있을 때 그 검색어로 검색하고, 권한이 없으면 권한 안내를 보인다. 활성 탭이 YouTube 영상이면 화면은 무대로 열리지만 돋보기를 누르면 같은 검색 상태가 보인다.
+- YouTube 접근 권한이 없으면 검색하지 않고 안내를 먼저 보인다. `허용하고 검색`을 누를 때만 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 검색어는 검색을 제출할 때와 Chrome 권한을 요청하기 직전에 세션 저장소에 남긴다. 거부하면 안내에 남는다. 썸네일 버튼 설정은 바뀌지 않는다.
 - 요청은 `https://www.youtube.com/results`에 한국어·한국 지역(`hl=ko`, `gl=KR`)과 일반 영상 필터(`sp`)를 붙이고, 쿠키를 보내지 않으며(`credentials: 'omit'`), 출처 헤더를 꾸미지 않는다. 15초 안에 답이 없으면 네트워크 실패다.
 - 페이지의 초기 데이터(`ytInitialData`)를 JSON으로만 읽고 스크립트는 실행하지 않는다. 진행 중·예정 라이브, 쇼츠, 중복 영상은 빼고, 길이·조회수·올린 시기가 없으면 그 값만 비운다.
 - 페이지가 결과 없음을 직접 알리거나 목록의 모든 항목이 제외한 영상일 때만 `empty`다. 비정상 응답, 다른 페이지로의 이동(동의·차단 확인), 예상과 다른 구조는 `page-unreadable`이다.
@@ -276,7 +279,7 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 - `pnpm --filter chrome-extension run build:production`은 `.env` 값과 관계없이 운영 API 주소(`https://mytube-extract-api.codeliners.cc`)로 같은 빌드를 한다. `test:browser`와 `test:browser:overlay`는 이 빌드를 쓰므로, 검사를 돌린 뒤에도 `.output/chrome-mv3`에는 운영 주소 빌드가 남는다.
 - `pnpm --filter chrome-extension run test`가 URL 검증, job API 매핑, active/recent storage 직렬화·복구, popup 상태 전이, Overlay 품질·메시지·파일명·권한 계약을 검증한다.
 - `pnpm --filter chrome-extension run lint`가 WXT type generation과 TypeScript compile을 검증한다.
-- `pnpm --filter chrome-extension run test:browser`가 실제 API `/health`, WXT load unpacked 렌더링, built popup의 무대 자동 지정·붙여넣기 칸·잘못된 주소·서버 실패·접수 거부·다운로드 시작·파일명 편집·진행 복원·최근 요청 줄과 목록·설정 화면의 테마와 썸네일 버튼 권한 흐름, 그리고 Overlay 스모크를 검증한다. 실제 API에는 `/health` GET만 보내고 나머지 API 응답은 가짜로 대신한다. 붙여넣은 영상의 접수 뒤 API 제목 표시와 200% 확대에서 무대·최근 요청·설정 화면의 조작이 잘리거나 가려지지 않는지도 확인한다. 스모크는 빌드 manifest의 API host permission에서 번들이 쓰는 API origin을 읽어 그 origin을 가로채므로, `.env`에 다른 API 주소가 있어도 기본 실행이 통과한다. `MYTUBE_EXTRACT_POPUP_SCREENSHOT_DIR`·`MYTUBE_EXTRACT_OVERLAY_SCREENSHOT_DIR`를 지정하면 상태별 캡처를 남긴다.
+- `pnpm --filter chrome-extension run test:browser`가 실제 API `/health`, WXT load unpacked 렌더링, built popup의 무대 자동 지정·붙여넣기 칸·잘못된 주소·서버 실패·접수 거부·다운로드 시작·파일명 편집·진행 복원·최근 요청 줄과 목록·설정 화면의 테마와 썸네일 버튼 권한 흐름, 그리고 Overlay 스모크를 검증한다. 실제 API에는 `/health` GET만 보내고 나머지 API 응답은 가짜로 대신한다. 붙여넣은 영상의 접수 뒤 API 제목 표시와 200% 확대에서 무대·최근 요청·설정 화면의 조작이 잘리거나 가려지지 않는지도 확인한다. 저장해 둔 가짜 검색 결과 페이지로 권한 안내·검색 중·결과·결과 없음·네트워크 실패·페이지 읽기 실패·다시 시도, 같은 탭을 다시 읽어 Popup을 다시 연 것처럼 만든 마지막 검색 복원(영상 탭이 아닐 때 검색 화면, 영상 탭일 때 무대와 돋보기 뒤의 결과, 권한 창 때문에 닫힌 뒤 같은 검색어로 이어 검색)과 검색 안내 화면의 200% 확대도 확인한다. 가짜 Chrome API의 `storage.session`은 `sessionStorage`로 대신한다. 스모크는 빌드 manifest의 API host permission에서 번들이 쓰는 API origin을 읽어 그 origin을 가로채므로, `.env`에 다른 API 주소가 있어도 기본 실행이 통과한다. `MYTUBE_EXTRACT_POPUP_SCREENSHOT_DIR`·`MYTUBE_EXTRACT_OVERLAY_SCREENSHOT_DIR`를 지정하면 상태별 캡처를 남긴다.
 - `pnpm --filter chrome-extension run test:browser:overlay`가 Overlay unlisted script의 형식 아이콘·품질 막대, 품질 클릭 제출, 썸네일 호버 미리보기 모사 레이어가 덮어도 유지되는 호버 UI와 클릭 전달, 상단 바·`overflow` 부모에 가려진 영역 처리, `pointermove` 전 `pointerenter` 인식, 썸네일 크기 변화 추적, Tab 순서 이음, 저장된 job 변경에 따른 카드 상태 배지, 실패 배지 재시도, 응답 전 진행 Toast와 응답 뒤 접수 Toast를 포함한 전역 Toast, Shorts 제외, 동적 카드, 중복 주입을 검증한다. 이어서 채널 smoke(`youtube-overlay-channel-smoke.mjs`)가 채널 동영상 탭·채널 홈 shelf·채널 안 검색의 `yt-lockup-view-model`·`ytd-video-renderer` 카드에 Overlay가 한 번씩만 붙는지, 카드 제목을 읽어 요청하는지, 재생목록 카드와 지원하지 않는 채널 탭을 제외하는지, shelf를 `transform` transition으로 밀어도 상태 배지가 썸네일을 따라가는지 검증한다.
 - 실제 Chrome에서 새 프로필로 optional permission을 허용한 뒤 YouTube 홈·검색·구독·시청 추천 영역·채널 홈·채널 동영상 탭·채널 안 검색을 직접 열어 selector와 실제 다운로드를 확인해야 한다. 자동 fixture smoke 통과만으로 실제 YouTube 동작을 완료 처리하지 않는다. 특히 썸네일 재생을 켠 상태에서 호버 UI 유지·클릭, 오버레이 버튼으로 포인터를 옮길 때 미리보기가 닫히는지, Tab으로 썸네일에 포커스했을 때 호버 UI가 보이는지는 사람이 확인해야 한다(fixture는 번들 코드를 읽고 모사한 것이다).
 
