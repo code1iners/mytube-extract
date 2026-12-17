@@ -1487,6 +1487,25 @@ describe('popup stage progress and problems', () => {
     expect(submitJob.mock.calls[1]?.[0]).toMatchObject({ mode: 'audio', quality: '128' });
   });
 
+  it('locks the extract button again when the quality is changed and then put back to the one that would fail again', async () => {
+    /** job 제출 함수. */
+    const submitJob = vi.fn().mockResolvedValue(createJob({ status: 'queued' }));
+    /** Popup model과 job 변경 알림 함수. */
+    const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob } });
+
+    await model.initialize();
+    await model.submitDownload();
+    pushJobs([createJob({ displayStatus: 'failed', errorCode: 'VIDEO_TOO_LARGE', status: 'failed' })]);
+    await model.updateOption('bitrate', '128');
+    await model.updateOption('bitrate', '192');
+
+    expect(model.getSnapshot().canDownload).toBe(false);
+
+    await model.submitDownload();
+
+    expect(submitJob).toHaveBeenCalledTimes(1);
+  });
+
   it('unlocks a too-large failure when the format is changed', async () => {
     const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob: vi.fn().mockResolvedValue(createJob({ status: 'queued' })) } });
 
@@ -2323,6 +2342,25 @@ describe('popup search', () => {
       expect(model.getSnapshot().search.query).toBe('김치찌개');
     });
 
+    it('puts a video address entered on the explanation on the stage without asking Chrome or searching', async () => {
+      /** Popup model dependency. */
+      const dependencies = createDependencies();
+      /** Popup download model. */
+      const model = createPopupDownloadModel(dependencies);
+
+      await model.initialize();
+      await model.submitSearch('토마토 파스타');
+      await model.allowSearchAccess(' https://youtu.be/abc123_DEF0 ');
+
+      expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
+      expect(dependencies.youtubeOverlay.requestPermission).not.toHaveBeenCalled();
+      expect(model.getSnapshot()).toMatchObject({
+        options: { sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0' },
+        stageSource: { videoId: 'abc123_DEF0' },
+        view: 'main',
+      });
+    });
+
     it('keeps the explained query when the search box is empty on allowing', async () => {
       /** Popup model dependency. */
       const dependencies = createDependencies();
@@ -2542,7 +2580,7 @@ describe('popup search requests', () => {
 
     expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
 
-    publishJobs([createCompletedJob({ jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
+    publishJobs([createCompletedJob({ createdAt: new Date().toISOString(), jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
 
     expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'done' });
   });
@@ -2583,7 +2621,7 @@ describe('popup search requests', () => {
     expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy', progress: { border: { kind: 'running' }, label: '마무리 중' } });
 
     // 끝나면 테두리 없이 `완료`만 남는다. 다른 결과의 상태는 그대로다.
-    publishJobs([createCompletedJob({ jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
+    publishJobs([createCompletedJob({ createdAt: new Date().toISOString(), jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
     expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'done' });
     expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
   });
@@ -2596,6 +2634,19 @@ describe('popup search requests', () => {
 
     expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
     expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
+  });
+
+  it('treats a completed request past its retention as not requested, the same as the recent requests', async () => {
+    /** 하루를 나타내는 시간(ms). */
+    const dayMs = 24 * 60 * 60 * 1000;
+    const { model } = await openResults({}, [
+      createCompletedJob({ createdAt: new Date(Date.now() - 8 * dayMs).toISOString(), jobId: 'job-old', retentionDays: 7, sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' }),
+      createCompletedJob({ createdAt: new Date(Date.now() - 6 * dayMs).toISOString(), jobId: 'job-kept', retentionDays: 7, sourceUrl: 'https://www.youtube.com/watch?v=risottoVID2' }),
+    ]);
+
+    expect(model.getSnapshot().recentRequests.find((request) => request.jobId === 'job-old')?.state).toBe('expired');
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'idle' });
+    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'done' });
   });
 
   it('shows the failure reason with a retry for a failure that can succeed, and retries with the same condition', async () => {
@@ -2628,6 +2679,26 @@ describe('popup search requests', () => {
 
     await model.requestSearchResult('pastaVID001');
     expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledWith(expect.objectContaining({ quality: '128' }));
+  });
+
+  it('keeps the stage locked for a failure that would fail again when its result is put on the stage after reopening, until the quality changes', async () => {
+    const { dependencies, model } = await openResults({}, [
+      createJob({ displayStatus: 'failed', errorCode: 'VIDEO_TOO_LARGE', jobId: 'job-a', message: '파일이 너무 커요.', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', status: 'failed' }),
+    ]);
+
+    model.openSearchResult('pastaVID001');
+
+    expect(model.getSnapshot()).toMatchObject({ canDownload: false, stageSource: { videoId: 'pastaVID001' } });
+
+    await model.submitDownload();
+    expect(dependencies.downloadJobs.submitJob).not.toHaveBeenCalled();
+
+    await model.updateOption('bitrate', '128');
+
+    expect(model.getSnapshot().canDownload).toBe(true);
+
+    await model.submitDownload();
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ quality: '128' }));
   });
 
   it('keeps a submit that never became a job as a failure of that result only, and allows retrying it', async () => {

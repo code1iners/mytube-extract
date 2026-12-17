@@ -69,6 +69,7 @@ import {
   isStagePhaseProblem,
   parseYoutubeTabTitle,
 } from '../../domain/popup-state/popup-state';
+import { isDownloadJobExpired } from '../../domain/recent-request/recent-request';
 import { type StoredPopupSearch } from '../../domain/youtube-search/youtube-search';
 import { buildTitleFilenameStem, sanitizeFilenameStem } from '../../shared/sanitize-filename';
 import {
@@ -211,7 +212,7 @@ export type PopupDownloadModel = {
   requestSearchResult(videoId: string): Promise<void>;
   /** 검색 결과의 영상과 제목을 무대에 올리고 무대 화면으로 바꾼다. */
   openSearchResult(videoId: string): void;
-  /** 권한 안내에서 사용자가 허용을 골랐을 때 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 사용자 동작 안에서 불러야 한다. */
+  /** 권한 안내에서 사용자가 허용을 골랐을 때 Chrome 권한을 요청하고, 허용되면 검색칸에 남은 검색어로 검색한다. 검색칸이 지원하는 YouTube 영상 주소면 권한을 묻지 않고 그 영상을 무대에 올린다. 사용자 동작 안에서 불러야 한다. */
   allowSearchAccess(query: string): Promise<void>;
   /** Form option 변경을 처리한다. */
   updateOption<Key extends keyof DownloadOptions>(
@@ -445,7 +446,8 @@ export function createPopupDownloadModel(
     }
 
     if (job.status === 'completed') {
-      return job.displayStatus === 'expired' ? { kind: 'idle' } : { kind: 'done' };
+      // 보관 기간이 지난 완료 파일은 최근 요청·Overlay와 같은 판정으로 만료로 본다.
+      return isDownloadJobExpired(job, Date.now()) ? { kind: 'idle' } : { kind: 'done' };
     }
 
     // 실패는 그 조건의 결과다. 형식이나 품질을 바꾸면 실패 표시를 걷고 새 조건으로 다시 요청할 수 있다.
@@ -541,8 +543,8 @@ export function createPopupDownloadModel(
         stageVideoId !== null &&
         isSubmittableSource(base.options) &&
         !isStagePhaseBusy(progress.phase) &&
-        // 다시 해도 실패할 이유면 같은 조건의 요청만 막는다. 진행 중에 검색 화면에서 이미 조건을 바꿨다면 막지 않는다.
-        (progress.retryable || !isSameRequestCondition(progress.job, base.options)),
+        // 무대가 실패를 보이고 있는지와 관계없이, 다시 해도 실패할 같은 조건의 요청만 막는다.
+        !isBlockedByLastFailure(findLatestVideoJob(base.jobs, stageVideoId), base.options),
       downloading: base.jobs.some(isUnsettledJob),
       retentionDays: base.jobs[0]?.retentionDays ?? DEFAULT_RETENTION_DAYS,
       fileExtension: getFileExtension(base.options.mode),
@@ -691,6 +693,21 @@ export function createPopupDownloadModel(
     // 원본 주소만 바꾸는 갱신은 저장 없이 바로 끝난다.
     void model.updateOption('sourceUrl', buildYoutubeWatchUrl(videoId));
     refresh({ recentActionResult: null, view: 'main' });
+  }
+
+  /** 검색칸 입력이 지원하는 YouTube 영상 주소면 그 영상을 무대에 올리고 true를 돌려준다. */
+  function putAddressOnStage(query: string): boolean {
+    /** 지원하는 YouTube 영상 주소면 그 영상 ID. */
+    const videoId = parseYoutubeVideoId(query);
+
+    if (!videoId) {
+      return false;
+    }
+
+    // 주소를 붙여넣은 사용자는 검색이 아니라 그 영상을 원한다. 마지막 검색은 그대로 둔다.
+    putVideoOnStage(videoId, null);
+
+    return true;
   }
 
   // Popup이 열려 있는 동안 Background가 기록한 job 상태 변경을 새로고침 없이 반영한다.
@@ -875,19 +892,19 @@ export function createPopupDownloadModel(
       }
     },
     async submitSearch(query) {
-      /** 지원하는 YouTube 영상 주소면 그 영상 ID. */
-      const videoId = parseYoutubeVideoId(query);
-
-      // 주소를 붙여넣은 사용자는 검색이 아니라 그 영상을 원한다. 마지막 검색은 그대로 둔다.
-      if (videoId) {
-        putVideoOnStage(videoId, null);
+      if (putAddressOnStage(query)) {
         return;
       }
 
       await popupSearch.submit(query);
     },
-    allowSearchAccess(query) {
-      return popupSearch.allowAccess(query);
+    async allowSearchAccess(query) {
+      // 영상 주소는 검색하지 않으므로 Chrome 권한도 묻지 않는다.
+      if (putAddressOnStage(query)) {
+        return;
+      }
+
+      await popupSearch.allowAccess(query);
     },
     async requestSearchResult(videoId) {
       hasUserInteracted = true;
@@ -954,7 +971,7 @@ export function createPopupDownloadModel(
 
       hasUserInteracted = true;
 
-      // 파일명은 요청 조건이 아니므로 다시 해도 실패할 이유의 잠금을 풀지 않는다.
+      // 파일명은 요청 조건이 아니므로 잠긴 채 남는 실패의 이유를 걷지 않는다.
       if (!(key === 'filename' && !snapshot.stageRetryable)) {
         // 조건이 바뀌면 이전 실패·완료 표시는 더 이상 이 요청의 결과가 아니다.
         dismissStageResult();
@@ -1032,6 +1049,15 @@ function buildYoutubeWatchUrl(videoId: string): string {
 /** 지금 고른 형식·품질이 job의 요청 조건과 같은지 확인한다. */
 function isSameRequestCondition(job: DownloadJob | null, options: DownloadOptions): boolean {
   return job?.type === options.mode && job.quality === resolveJobQuality(options);
+}
+
+/** 최신 job이 다시 해도 실패할 이유로 끝났고, 지금 고른 조건이 그 job과 같은지 확인한다. */
+function isBlockedByLastFailure(latestJob: DownloadJob | null, options: DownloadOptions): boolean {
+  return (
+    latestJob?.status === 'failed' &&
+    !isRetryableDownloadFailure(latestJob.errorCode) &&
+    isSameRequestCondition(latestJob, options)
+  );
 }
 
 /** 무대 영상의 저장 파일명(확장자 제외)을 정한다. 편집값을 정리해 쓰고, 비거나 상대 경로 표기만 남으면 제목 기반 기본 이름(실패 시 영상 ID)으로 돌아간다. */
