@@ -26,6 +26,12 @@ import {
   sortDownloadJobsNewestFirst,
 } from '../../domain/download-job/download-job';
 import {
+  type JobProgress,
+  NO_JOB_PROGRESS,
+  SUBMITTING_PROGRESS,
+  deriveJobProgress,
+} from '../../domain/download-job/job-progress';
+import {
   type DownloadMode,
   type DownloadOptions,
   type FileExtension,
@@ -45,7 +51,6 @@ import {
   CHECKING_SERVER_STATUS,
   DOWNLOAD_STARTED_STATUS,
   INVALID_SOURCE_URL_STATUS,
-  JOB_PROCESSING_STATUS,
   JOB_QUEUED_STATUS,
   MISSING_SOURCE_URL_STATUS,
   OPTIONS_SAVE_FAILED_STATUS,
@@ -56,6 +61,7 @@ import {
   type StageSource,
   type TabVideo,
   createDownloadFailedStatus,
+  createJobProcessingStatus,
   createReadyStatus,
   deriveStageSource,
   hasStageVideo,
@@ -134,6 +140,8 @@ export type PopupDownloadSnapshot = {
   stageSource: StageSource;
   /** 무대 위 진행 단계. 현재 무대 영상의 최신 job을 기준으로 도출한다. */
   stagePhase: StagePhase;
+  /** 무대 썸네일 테두리 모양과 보조 기술에 전할 진행 상태. 무대는 상태 글자를 눈에 보이지 않는다. */
+  stageProgress: JobProgress;
   /** 무대 아래 제목 줄에 보일 저장 파일명(확장자 제외). 편집값을 정리한 값이고, 없으면 기본 이름이다. 무대 영상이 없으면 빈 문자열이다. */
   stageFilename: string;
   /** 무대의 실패를 같은 조건으로 다시 시도할 수 있는지 여부. 실패가 없거나 다시 시도할 만한 실패면 true이고, 다시 해도 실패할 이유면 false다. */
@@ -159,8 +167,10 @@ export type SearchResultRequest =
       kind: 'idle';
     }
   | {
-      /** 요청을 보내는 중이거나 추출이 진행 중이다. 다운로드 버튼을 숨긴다. */
+      /** 요청을 보내는 중이거나 추출이 진행 중이다. 다운로드 버튼을 숨기고 썸네일 테두리로 진행을 보인다. */
       kind: 'busy';
+      /** 썸네일 테두리 모양과 보조 기술에 전할 진행 상태. 검색 결과는 상태 글자를 눈에 보이지 않는다. */
+      progress: JobProgress;
     }
   | {
       /** 요청이 끝났다. `완료`를 적고 다운로드 버튼을 다시 보인다. */
@@ -223,6 +233,7 @@ const INITIAL_SNAPSHOT: PopupDownloadSnapshot = {
   status: MISSING_SOURCE_URL_STATUS,
   stageSource: { kind: 'empty' },
   stagePhase: 'idle',
+  stageProgress: NO_JOB_PROGRESS,
   stageFilename: '',
   stageRetryable: true,
   fileExtension: 'mp3',
@@ -408,7 +419,7 @@ export function createPopupDownloadModel(
     options: DownloadOptions,
   ): SearchResultRequest {
     if (submittingVideoIds.has(videoId)) {
-      return { kind: 'busy' };
+      return { kind: 'busy', progress: SUBMITTING_PROGRESS };
     }
 
     /** 그 영상의 최신 job. 목록은 최신순이다. */
@@ -430,7 +441,7 @@ export function createPopupDownloadModel(
     }
 
     if (isUnsettledJob(job)) {
-      return { kind: 'busy' };
+      return { kind: 'busy', progress: deriveJobProgress(job) };
     }
 
     if (job.status === 'completed') {
@@ -484,7 +495,8 @@ export function createPopupDownloadModel(
       case 'queued':
         return JOB_QUEUED_STATUS;
       case 'processing':
-        return JOB_PROCESSING_STATUS;
+        // 같은 상태에서 값만 자라는 동안 문장이 같아 live region이 상태가 바뀔 때만 읽힌다.
+        return createJobProcessingStatus(deriveStageJobProgress(progress).label ?? '대기 중');
       case 'done':
         return DOWNLOAD_STARTED_STATUS;
       case 'failed':
@@ -546,6 +558,7 @@ export function createPopupDownloadModel(
         getFileExtension(base.options.mode),
       ),
       stagePhase: progress.phase,
+      stageProgress: deriveStageJobProgress(progress),
       stageRetryable: progress.retryable,
       stageSource,
       searchRequests: deriveSearchRequests(base.search, base.jobs, base.options),
@@ -979,6 +992,23 @@ export function createPopupDownloadModel(
   };
 
   return model;
+}
+
+/**
+ * 무대 단계에서 썸네일 테두리와 보조 기술용 진행 상태를 정한다.
+ * 요청을 보내는 중에는 job이 없어도 도는 선을 보이고, 끝난 단계(완료·실패)와 준비 상태에는 테두리가 없다.
+ */
+function deriveStageJobProgress(progress: StageProgress): JobProgress {
+  if (progress.phase === 'checking') {
+    return SUBMITTING_PROGRESS;
+  }
+
+  if (progress.job && (progress.phase === 'queued' || progress.phase === 'processing')) {
+    return deriveJobProgress(progress.job);
+  }
+
+  // 완료 덮개 동안에도 진행 테두리는 없다. 덮개 자체가 완료를 알린다.
+  return NO_JOB_PROGRESS;
 }
 
 /** 무대에 올라온 영상 ID를 얻는다. 붙여넣기 칸 상태면 null이다. */

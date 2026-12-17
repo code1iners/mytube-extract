@@ -4,6 +4,7 @@ import { type PopupSearchState, type YoutubeSearchVideo, buildYoutubeSearchPageU
 import { type PopupSearchSnapshot, type SearchResultRequest } from '../features/popup-download/popup-download-model';
 import { ModeToggle, QualityBars, VideoThumbnail } from './popup-controls';
 import { PopupIcon } from './popup-icons';
+import { PROGRESS_BORDER_SHAPES, ProgressBorder } from './popup-progress-border';
 
 /** 결과 없음과 실패 화면의 제목·이유. 실패 이유는 원인별로 한 줄이고 화면 구성과 버튼은 같다. */
 const SEARCH_NOTICES = {
@@ -160,29 +161,37 @@ function SearchResultList(props: { /** 결과의 검색어. */ query: string; /*
 /** 요청 상태를 아직 모르는 결과의 기본 상태. */
 const IDLE_REQUEST: SearchResultRequest = { kind: 'idle' };
 
-/** 검색 결과 한 줄: 길이를 얹은 썸네일, 두 줄까지 보이는 제목, 채널, 조회수와 올린 시기, 요청 상태와 버튼. 모르는 값은 자리를 비우지 않고 뺀다. */
+/** 검색 결과 한 줄: 길이를 얹고 진행 테두리를 두른 썸네일, 두 줄까지 보이는 제목, 채널, 조회수와 올린 시기, 요청 상태와 버튼. 모르는 값은 자리를 비우지 않고 뺀다. */
 function SearchResultRow(props: { /** 그릴 영상. */ video: YoutubeSearchVideo; /** 이 영상의 요청 상태. */ request: SearchResultRequest; /** 요청. */ onRequest: (videoId: string) => void; /** 무대에 올리기. */ onOpen: (videoId: string) => void }) {
   /** 조회수와 올린 시기 한 줄. */
   const detail = [props.video.viewCount, props.video.publishedTime].filter(Boolean).join(' · ');
-  /** 요청 상태 한 줄. 요청하지 않았거나 진행 중이면 비어 있다. */
+  /** 눈에 보이는 요청 상태 한 줄. 검색 결과는 `완료`와 실패 이유만 글자로 보이므로 요청하지 않았거나 진행 중이면 비어 있다. */
   const statusText = props.request.kind === 'done' ? '완료' : props.request.kind === 'failed' ? props.request.message : '';
+  /** 진행 중일 때 보조 기술에만 전하는 상태(서버 확인 중·대기 중·받는 중·마무리 중). 상태가 바뀔 때만 문장이 바뀐다. */
+  const busyAnnouncement = props.request.kind === 'busy' ? props.request.progress.label ?? '' : '';
+  /** 상태 줄의 className. 진행 중 문장은 화면에 보이지 않는다. */
+  const statusClassName = ['search-row__status', props.request.kind === 'failed' ? 'is-failed' : '', busyAnnouncement ? 'visually-hidden' : ''].filter(Boolean).join(' ');
   /** 다시 시도할 수 있는 실패인지 여부. */
   const retryable = props.request.kind === 'failed' && props.request.retryable;
   /** 다운로드나 다시 시도 버튼을 보일지 여부. 진행 중이거나 다시 해도 실패할 요청이면 숨긴다. */
   const showAction = props.request.kind === 'idle' || props.request.kind === 'done' || retryable;
 
   return <li className="search-row" data-request={props.request.kind} data-video-id={props.video.videoId}>
-    {/* 썸네일은 같은 동작의 제목 버튼이 키보드와 보조 기술을 맡으므로 포인터 전용 보조 입구로 둔다. */}
-    <button aria-hidden="true" className="search-row__thumb" tabIndex={-1} type="button" onClick={() => props.onOpen(props.video.videoId)}>
-      <VideoThumbnail fallbackIcon="video" thumbnailUrl={getYoutubeThumbnailUrl(props.video.videoId)} />
-      {props.video.duration ? <span className="search-row__duration">{props.video.duration}</span> : null}
-    </button>
+    <span className="search-row__frame">
+      {/* 썸네일은 같은 동작의 제목 버튼이 키보드와 보조 기술을 맡으므로 포인터 전용 보조 입구로 둔다. */}
+      <button aria-hidden="true" className="search-row__thumb" tabIndex={-1} type="button" onClick={() => props.onOpen(props.video.videoId)}>
+        <VideoThumbnail fallbackIcon="video" thumbnailUrl={getYoutubeThumbnailUrl(props.video.videoId)} />
+        {props.video.duration ? <span className="search-row__duration">{props.video.duration}</span> : null}
+      </button>
+      {/* 진행 테두리는 보조 기술에 보여야 하므로 aria-hidden인 썸네일 버튼 밖에 둔다. */}
+      {props.request.kind === 'busy' ? <ProgressBorder name={`${props.video.title}, 추출 진행률`} progress={props.request.progress} shape={PROGRESS_BORDER_SHAPES.search} /> : null}
+    </span>
     <div className="search-row__meta">
       <button className="search-row__title" type="button" onClick={() => props.onOpen(props.video.videoId)}>{props.video.title}</button>
       {props.video.duration ? <span className="visually-hidden">길이 {props.video.duration}</span> : null}
       {props.video.channelName ? <span className="search-row__detail">{props.video.channelName}</span> : null}
       {detail ? <span className="search-row__detail">{detail}</span> : null}
-      <span aria-live="polite" className={props.request.kind === 'failed' ? 'search-row__status is-failed' : 'search-row__status'} role="status">{statusText}</span>
+      <span aria-live="polite" className={statusClassName} role="status">{statusText || busyAnnouncement}</span>
     </div>
     <div className="search-row__action">
       {showAction

@@ -589,7 +589,7 @@ describe('popup download model', () => {
       stagePhase: 'processing',
       status: {
         kind: 'job-processing',
-        message: '처리 중',
+        message: '받는 중',
       },
     });
   });
@@ -788,7 +788,7 @@ describe('popup download model', () => {
 
     expect(model.getSnapshot().status).toMatchObject({
       kind: 'job-processing',
-      message: '처리 중',
+      message: '받는 중',
     });
 
     latestJobListener?.([createCompletedJob()]);
@@ -1304,7 +1304,7 @@ describe('popup stage progress and problems', () => {
       expect(model.getSnapshot()).toMatchObject({
         canDownload: false,
         stagePhase: 'processing',
-        status: { message: '처리 중' },
+        status: { message: '받는 중' },
       });
 
       pushJobs([createCompletedJob()]);
@@ -1575,7 +1575,7 @@ describe('popup stage progress and problems', () => {
     expect(model.getSnapshot()).toMatchObject({
       canDownload: false,
       stagePhase: 'processing',
-      status: { kind: 'job-processing', message: '처리 중' },
+      status: { kind: 'job-processing', message: '받는 중' },
     });
   });
 
@@ -1805,7 +1805,7 @@ describe('popup recent requests', () => {
 
     expect(model.getSnapshot().recentRequests.map(({ action, jobId, state, stateLabel }) => ({ action, jobId, state, stateLabel }))).toEqual([
       { action: null, jobId: 'job-queued', state: 'queued', stateLabel: '대기 중' },
-      { action: null, jobId: 'job-processing', state: 'processing', stateLabel: '처리 중' },
+      { action: null, jobId: 'job-processing', state: 'processing', stateLabel: '받는 중' },
       { action: 'redownload', jobId: 'job-completed', state: 'completed', stateLabel: '완료' },
       { action: 'rerequest', jobId: 'job-expired-server', state: 'expired', stateLabel: '만료됨' },
       { action: 'rerequest', jobId: 'job-expired-local', state: 'expired', stateLabel: '만료됨' },
@@ -2482,8 +2482,8 @@ describe('popup search requests', () => {
     await model.requestSearchResult('risottoVID2');
 
     expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(2);
-    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
-    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
+    expect(requestOf(model, 'risottoVID2')).toMatchObject({ kind: 'busy' });
   });
 
   it('hides the button while the request is being submitted and refuses a second press', async () => {
@@ -2502,7 +2502,7 @@ describe('popup search requests', () => {
     /** 첫 제출. */
     const first = model.requestSearchResult('pastaVID001');
 
-    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
     expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
 
     await model.requestSearchResult('pastaVID001');
@@ -2518,11 +2518,52 @@ describe('popup search requests', () => {
     await model.requestSearchResult('pastaVID001');
     publishJobs([createJob({ displayStatus: 'processing', jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', status: 'processing' })]);
 
-    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
 
     publishJobs([createCompletedJob({ jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
 
     expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'done' });
+  });
+
+  it('gives a busy result the progress border of its latest job: running while sending and waiting, filled with the real value, running again while wrapping up', async () => {
+    /** 제출 응답을 끝내는 함수. */
+    let finishSubmit: (job: DownloadJob) => void = () => {};
+    const { model, publishJobs } = await openResults({
+      downloadJobs: {
+        submitJob: vi.fn(
+          () =>
+            new Promise<DownloadJob>((resolve) => {
+              finishSubmit = resolve;
+            }),
+        ),
+      },
+    });
+    /** 요청한 영상의 job 하나를 지정한 상태로 만든다. */
+    const pastaJob = (overrides: Partial<DownloadJob>) =>
+      createJob({ jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', ...overrides });
+    /** 요청 중이다. */
+    const pending = model.requestSearchResult('pastaVID001');
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy', progress: { border: { kind: 'running' }, label: '서버 확인 중' } });
+
+    finishSubmit(pastaJob({ status: 'queued' }));
+    await pending;
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy', progress: { border: { kind: 'running' }, label: '대기 중' } });
+
+    publishJobs([pastaJob({ displayStatus: 'processing', progress: null, status: 'processing' })]);
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy', progress: { border: { kind: 'running' }, label: '대기 중' } });
+
+    publishJobs([pastaJob({ displayStatus: 'processing', progress: 42, status: 'processing' })]);
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy', progress: { border: { kind: 'filled', percent: 42 }, label: '받는 중' } });
+
+    publishJobs([pastaJob({ displayStatus: 'processing', progress: 100, status: 'processing' })]);
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy', progress: { border: { kind: 'running' }, label: '마무리 중' } });
+
+    // 끝나면 테두리 없이 `완료`만 남는다. 다른 결과의 상태는 그대로다.
+    publishJobs([createCompletedJob({ jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'done' });
+    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
   });
 
   it('shows a request that was already running when the popup opened, and treats an expired one as not requested', async () => {
@@ -2531,7 +2572,7 @@ describe('popup search requests', () => {
       createCompletedJob({ displayStatus: 'expired', jobId: 'job-b', sourceUrl: 'https://www.youtube.com/watch?v=risottoVID2' }),
     ]);
 
-    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
     expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
   });
 
@@ -2580,7 +2621,7 @@ describe('popup search requests', () => {
     await model.requestSearchResult('pastaVID001');
 
     expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(2);
-    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'pastaVID001')).toMatchObject({ kind: 'busy' });
   });
 
   it('puts the video and its title on the stage when the thumbnail or title is chosen', async () => {
@@ -2935,6 +2976,144 @@ describe('popup search restore', () => {
       await model.submitDownload();
 
       expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('popup progress border', () => {
+  /** 테스트 기준 현재 시각. 최근 요청의 만료 판정에 쓴다. */
+  const NOW = new Date('2026-06-25T00:00:00.000Z');
+
+  /** 무대 영상의 처리 중 job. 진행률은 서버가 보낸 값 그대로 둔다. */
+  function processingJob(progress: number | null): DownloadJob {
+    return createJob({ displayStatus: 'processing', progress, status: 'processing' });
+  }
+
+  it('follows the stage video job: running while checking and waiting, filled with the real value, running while wrapping up, none when done', async () => {
+    vi.useFakeTimers();
+
+    try {
+      /** 늦게 응답하는 job 제출. */
+      const deferred = createDeferredSubmit();
+      const { model, pushJobs } = createStageModel({ downloadJobs: { submitJob: deferred.submitJob } });
+
+      await model.initialize();
+
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'none' }, label: null });
+
+      /** 진행 중인 제출. */
+      const submit = model.submitDownload();
+
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'running' }, label: '서버 확인 중' });
+
+      deferred.resolve(createJob({ status: 'queued' }));
+      await submit;
+
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'running' }, label: '대기 중' });
+
+      pushJobs([processingJob(null)]);
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'running' }, label: '대기 중' });
+
+      pushJobs([processingJob(42)]);
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'filled', percent: 42 }, label: '받는 중' });
+
+      pushJobs([processingJob(100)]);
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'running' }, label: '마무리 중' });
+
+      // 완료 덮개가 떠 있는 동안에도 테두리는 없다.
+      pushJobs([createCompletedJob()]);
+      expect(model.getSnapshot()).toMatchObject({ stagePhase: 'done', stageProgress: { border: { kind: 'none' } } });
+
+      vi.advanceTimersByTime(1800);
+      expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'none' }, label: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the same status sentence while the percentage grows so a screen reader is told only when the state changes', async () => {
+    const { model, pushJobs } = createStageModel();
+
+    await model.initialize();
+    pushJobs([processingJob(null)]);
+
+    expect(model.getSnapshot().status).toMatchObject({ kind: 'job-processing', message: '대기 중' });
+
+    pushJobs([processingJob(7)]);
+    /** 받는 중이 되었을 때의 안내 문장. */
+    const receiving = model.getSnapshot().status;
+
+    expect(receiving).toMatchObject({ kind: 'job-processing', message: '받는 중' });
+
+    pushJobs([processingJob(8)]);
+    pushJobs([processingJob(63)]);
+    expect(model.getSnapshot().status).toEqual(receiving);
+
+    pushJobs([processingJob(100)]);
+    expect(model.getSnapshot().status).toMatchObject({ kind: 'job-processing', message: '마무리 중' });
+  });
+
+  it('shows no border for a failed stage video and for another video\'s progress', async () => {
+    const { model, pushJobs } = createStageModel();
+
+    await model.initialize();
+    pushJobs([createJob({ jobId: 'job-other', progress: 42, sourceUrl: OTHER_VIDEO_URL, status: 'processing' })]);
+
+    expect(model.getSnapshot().stageProgress).toEqual({ border: { kind: 'none' }, label: null });
+
+    pushJobs([processingJob(42)]);
+    pushJobs([createJob({ displayStatus: 'failed', errorCode: 'EXTRACTION_FAILED', message: '추출하지 못했어요.', progress: null, status: 'failed' })]);
+
+    expect(model.getSnapshot()).toMatchObject({ stagePhase: 'failed', stageProgress: { border: { kind: 'none' } } });
+  });
+
+  describe('in the recent requests', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('gives every recent request the border and the written state of its job, with nothing for finished, expired and hidden failed ones', async () => {
+      /** 같은 시각이 겹치지 않도록 분 단위로 나눈 생성 시각. */
+      const at = (minute: number) => `2026-06-24T05:${String(minute).padStart(2, '0')}:00.000Z`;
+      const { model } = createStageModel({
+        downloadJobs: {
+          getJobs: vi.fn().mockResolvedValue([
+            createJob({ createdAt: at(39), jobId: 'job-queued', status: 'queued' }),
+            createJob({ createdAt: at(38), displayStatus: 'processing', jobId: 'job-unknown', progress: null, status: 'processing' }),
+            createJob({ createdAt: at(37), displayStatus: 'processing', jobId: 'job-receiving', progress: 42, status: 'processing' }),
+            createJob({ createdAt: at(36), displayStatus: 'processing', jobId: 'job-wrapping', progress: 100, status: 'processing' }),
+            createCompletedJob({ createdAt: at(35), jobId: 'job-completed' }),
+            createCompletedJob({ createdAt: at(34), displayStatus: 'expired', jobId: 'job-expired' }),
+            createJob({ createdAt: at(33), displayStatus: 'failed', errorCode: 'EXTRACTION_FAILED', jobId: 'job-failed', status: 'failed' }),
+          ]),
+        },
+      });
+
+      await model.initialize();
+
+      expect(model.getSnapshot().recentRequests.map(({ jobId, progress, stateLabel }) => ({ jobId, progress, stateLabel }))).toEqual([
+        { jobId: 'job-queued', progress: { border: { kind: 'running' }, label: '대기 중' }, stateLabel: '대기 중' },
+        { jobId: 'job-unknown', progress: { border: { kind: 'running' }, label: '대기 중' }, stateLabel: '대기 중' },
+        { jobId: 'job-receiving', progress: { border: { kind: 'filled', percent: 42 }, label: '받는 중' }, stateLabel: '받는 중' },
+        { jobId: 'job-wrapping', progress: { border: { kind: 'running' }, label: '마무리 중' }, stateLabel: '마무리 중' },
+        { jobId: 'job-completed', progress: { border: { kind: 'none' }, label: '완료' }, stateLabel: '완료' },
+        { jobId: 'job-expired', progress: { border: { kind: 'none' }, label: null }, stateLabel: '만료됨' },
+      ]);
+    });
+
+    it('moves a recent request border along with the job without re-reading the list', async () => {
+      const { model, pushJobs } = createStageModel({ downloadJobs: { getJobs: vi.fn().mockResolvedValue([processingJob(10)]) } });
+
+      await model.initialize();
+      expect(model.getSnapshot().recentRequests[0]?.progress).toEqual({ border: { kind: 'filled', percent: 10 }, label: '받는 중' });
+
+      pushJobs([processingJob(55)]);
+      expect(model.getSnapshot().recentRequests[0]?.progress).toEqual({ border: { kind: 'filled', percent: 55 }, label: '받는 중' });
     });
   });
 });

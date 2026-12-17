@@ -23,12 +23,12 @@
   --color-status-failed: #c62828;
   --color-focus: #4b5cce;
   --color-on-status: #ffffff;
+  /* 진행 테두리의 빈 길이. 썸네일 바깥 canvas 위에 놓인다. */
+  --color-progress-track: #dcdde2;
   /* 무대 덮개는 썸네일 위에 얹혀 테마와 무관하게 어두운 바탕이라 두 테마가 같은 값을 쓴다. */
-  --color-scrim: rgba(18, 18, 20, 0.74);
   --color-scrim-strong: rgba(18, 18, 20, 0.8);
   --color-scrim-completed: rgba(53, 107, 67, 0.86);
   --color-on-scrim: #ffffff;
-  --color-on-scrim-track: rgba(255, 255, 255, 0.25);
   --color-on-scrim-failed: #ff8a80;
   --shadow-soft: rgba(0, 0, 0, 0.07) 0px 2px 8px 0px;
   color: var(--color-text-primary);
@@ -51,6 +51,7 @@
   --color-status-failed: #ff8a80;
   --color-focus: #a9b4f2;
   --color-on-status: #18191b;
+  --color-progress-track: #3a3b3f;
 }
 
 * { box-sizing: border-box; }
@@ -88,6 +89,8 @@ button:disabled { cursor: not-allowed; }
 /* 무대와 붙여넣기 칸은 같은 16:9 자리를 차지해 원본이 바뀌어도 아래 조작 위치가 그대로다. */
 .stage, .paste-field { width: 100%; margin: 0; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--color-surface-alt); }
 .stage { position: relative; }
+/* 진행 테두리는 썸네일 바깥에 놓이므로 모서리를 자르는 .stage 밖의 상자가 기준이 된다. */
+.stage-frame { position: relative; }
 .stage__image { display: block; width: 100%; height: 100%; object-fit: cover; }
 .stage__fallback { display: grid; width: 100%; height: 100%; place-items: center; color: var(--color-text-secondary); }
 .stage__fallback .icon { width: 48px; height: 48px; stroke-width: 1.6; }
@@ -130,17 +133,12 @@ button:disabled { cursor: not-allowed; }
 .quality-bars__option:has(input:checked) { background: var(--color-canvas); box-shadow: inset 0 0 0 2px var(--color-primary); color: var(--color-text-primary); }
 .mode-toggle__option:has(input:focus-visible), .quality-bars__option:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-/* 무대 덮개: 진행은 어두운 scrim 위 흰 링, 완료는 초록 덮개, 실패는 어두운 덮개 위 crimson 아이콘이다. */
-.stage-veil { position: absolute; inset: 0; display: grid; place-items: center; background: var(--color-scrim); color: var(--color-on-scrim); animation: stage-veil-in 160ms ease-out; }
+/* 무대 덮개: 완료는 초록 덮개, 실패는 어두운 덮개 위 crimson 아이콘이다. 진행 중에는 덮지 않고 썸네일 테두리가 진행을 보인다. */
+.stage-veil { position: absolute; inset: 0; display: grid; place-items: center; background: var(--color-scrim-strong); color: var(--color-on-scrim); animation: stage-veil-in 160ms ease-out; }
 .stage-veil > * { grid-area: 1 / 1; }
 .stage-veil--done { background: var(--color-scrim-completed); }
-.stage-veil--failed, .stage-veil--unreachable { background: var(--color-scrim-strong); color: var(--color-on-scrim-failed); }
+.stage-veil--failed, .stage-veil--unreachable { color: var(--color-on-scrim-failed); }
 .stage-veil__icon { width: 52px; height: 52px; stroke-width: 2.2; }
-.stage-veil__icon--inner { width: 30px; height: 30px; }
-.stage-ring { width: 88px; height: 88px; animation: popup-spin 1.4s linear infinite; }
-.stage-ring circle { fill: none; stroke-width: 3; }
-.stage-ring__track { stroke: var(--color-on-scrim-track); }
-.stage-ring__arc { stroke: var(--color-on-scrim); stroke-dasharray: 22 78; stroke-linecap: round; }
 @keyframes stage-veil-in { from { opacity: 0; } }
 .stage-problem { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 0 4px; color: var(--color-status-failed); font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .stage-problem .icon { width: 16px; height: 16px; margin-top: 2px; stroke-width: 2.6; }
@@ -150,8 +148,7 @@ button:disabled { cursor: not-allowed; }
 .extract-button { display: grid; width: 100%; height: 56px; margin-top: 12px; place-items: center; border: 0; border-radius: 12px; background: var(--color-primary); color: var(--color-on-primary); }
 .extract-button .icon { width: 28px; height: 28px; stroke-width: 2.4; }
 .extract-button:disabled { background: var(--color-surface-alt); color: var(--color-text-disabled); }
-.extract-button.is-busy:disabled { color: var(--color-status-processing); }
-/* 최근 요청: 상태 배지는 색과 아이콘을 함께 쓰고, 상태색은 배지·아이콘에만 쓴다. */
+/* 최근 요청: 무대 아래 줄의 썸네일에는 진행 테두리도 모서리 배지도 없다. 진행은 최근 요청 화면의 썸네일 테두리와 상태 글자가 보인다. */
 .recent-strip { display: flex; align-items: stretch; gap: 8px; margin-top: 4px; padding: 4px 4px 0 0; }
 .recent-strip__list { display: flex; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .recent-strip__item { width: 74px; flex: none; }
@@ -163,13 +160,15 @@ button:disabled { cursor: not-allowed; }
 .video-thumb .icon { width: 20px; height: 20px; }
 .video-thumb__image { display: block; width: 100%; height: 100%; object-fit: cover; }
 [data-state='expired'] .video-thumb { opacity: 0.4; }
-.recent-badge { position: absolute; top: -4px; right: -4px; display: grid; width: 22px; height: 22px; place-items: center; border-radius: 9999px; color: var(--color-on-status); box-shadow: 0 0 0 2px var(--color-canvas); }
-.recent-badge .icon { width: 13px; height: 13px; stroke-width: 3; }
-.recent-badge--queued { background: var(--color-status-queued); }
-.recent-badge--processing { background: var(--color-status-processing); }
-.recent-badge--completed { background: var(--color-status-completed); }
-/* DESIGN.md 9절: 만료는 비활성 회색 대신 보조 텍스트색을 써 대비를 확보한다. 대기와는 아이콘으로 구분한다. */
-.recent-badge--expired { background: var(--color-text-secondary); }
+/* 진행 테두리: 썸네일 바깥을 두르고 위쪽 가운데에서 시계 방향으로 찬다. 값을 모르는 동안은 짧은 선이 일정한 속도로 돈다.
+   줄어든 동작 설정에서는 맨 아래 규칙이 transition과 animation을 꺼 채운 길이만 바로 바뀌고 도는 선은 멈춘 짧은 선이 된다. */
+.progress-border { position: absolute; inset: -5px; pointer-events: none; }
+.progress-border svg { display: block; width: 100%; height: 100%; fill: none; stroke-width: 3px; }
+.progress-border__track { stroke: var(--color-progress-track); }
+.progress-border__fill, .progress-border__run { stroke: var(--color-status-processing); }
+.progress-border__fill { transition: stroke-dasharray 300ms ease-out; }
+.progress-border__run { stroke-dasharray: 14 86; stroke-linecap: round; animation: progress-border-run 1.4s linear infinite; }
+@keyframes progress-border-run { to { stroke-dashoffset: -100; } }
 
 .popup-header__title { margin: 0 auto 0 0; color: var(--color-text-primary); font-size: 16px; font-weight: 600; }
 .recent-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -178,6 +177,7 @@ button:disabled { cursor: not-allowed; }
 /* 제목은 자르지 않고 줄바꿈한다. 잘린 제목은 키보드로 전체 값을 볼 방법이 없다. */
 .recent-row__title { color: var(--color-text-primary); font-size: 16px; overflow-wrap: anywhere; }
 .recent-row__option, .recent-row__state { display: flex; min-width: 0; align-items: center; gap: 4px; white-space: nowrap; }
+.recent-row__frame { position: relative; display: block; }
 .recent-row__meta .icon { width: 16px; height: 16px; }
 .recent-row__state--processing { color: var(--color-status-processing); }
 .recent-row__state--completed { color: var(--color-status-completed); }
@@ -188,9 +188,6 @@ button:disabled { cursor: not-allowed; }
 .recent-row__action[aria-busy='true'] { color: var(--color-status-processing); }
 .recent-row__action .icon { width: 20px; height: 20px; }
 .recent-row__wait { display: grid; width: 44px; height: 44px; place-items: center; }
-.recent-row__wait .icon { width: 20px; height: 20px; }
-.recent-row__wait--queued { color: var(--color-status-queued); }
-.recent-row__wait--processing { color: var(--color-status-processing); }
 .recent-empty { display: grid; place-items: center; padding: 48px 0; color: var(--color-text-secondary); }
 .recent-empty .icon { width: 48px; height: 48px; stroke-width: 1.4; }
 /* 검색 화면: 결과가 길어지면 Popup 문서가 스크롤되고, 검색칸과 형식·품질은 위에 남는다. 상태가 바뀌어도 창 크기가 흔들리지 않게 최소 높이를 Popup 최대 높이로 둔다. */
@@ -216,7 +213,8 @@ button:disabled { cursor: not-allowed; }
 .search-options .quality-bars__value { font-size: 14px; }
 .search-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .search-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
-.search-row__thumb { position: relative; display: block; padding: 0; border: 0; background: none; cursor: pointer; }
+.search-row__frame { position: relative; display: block; }
+.search-row__thumb { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
 .search-row__duration { position: absolute; right: 4px; bottom: 4px; padding: 4px; border-radius: 4px; background: var(--color-scrim-strong); color: var(--color-on-scrim); font-size: 12px; font-weight: 600; line-height: 1; }
 .search-row__meta { display: grid; min-width: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.4; }
 .search-row__title { display: -webkit-box; overflow: hidden; padding: 0; border: 0; background: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-text-primary); font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }

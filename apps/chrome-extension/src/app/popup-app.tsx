@@ -2,11 +2,13 @@ import { type ChangeEvent, type FormEvent, type KeyboardEvent, type RefObject, u
 import { type FileExtension, DOWNLOAD_MODE_LABELS, parseYoutubeVideoId } from '../domain/download-options/download-options';
 import { getQualityUnit } from '../domain/download-options/quality-options';
 import { type PopupView, type StagePhase, type StageSource, OPTIONS_SAVE_FAILED_STATUS, hasStageVideo, isStagePhaseBusy, isStagePhaseProblem } from '../domain/popup-state/popup-state';
-import { type RecentRequestAction, type RecentRequestState, RECENT_REQUEST_STRIP_LIMIT } from '../domain/recent-request/recent-request';
+import { type JobProgress } from '../domain/download-job/job-progress';
+import { type RecentRequestAction, RECENT_REQUEST_STRIP_LIMIT } from '../domain/recent-request/recent-request';
 import { type PopupDownloadModel, type PopupDownloadSnapshot, type PopupRecentRequest, type RecentActionResult, type YoutubeOverlaySnapshot, type YoutubeOverlayStatus, createChromePopupDownloadModel } from '../features/popup-download/popup-download-model';
 import { type ThemePreference, getThemePreference, setThemePreference } from '../shared/theme-preference';
 import { ModeToggle, QualityBars, VideoThumbnail } from './popup-controls';
 import { type PopupIconName, PopupIcon } from './popup-icons';
+import { PROGRESS_BORDER_SHAPES, ProgressBorder } from './popup-progress-border';
 import { PopupSearchView } from './popup-search-view';
 
 /** 추출 버튼에 표시할 아이콘과 접근 가능한 이름. */
@@ -15,16 +17,6 @@ type ExtractButtonView = {
   icon: PopupIconName;
   /** 버튼의 접근 가능한 이름. */
   label: string;
-  /** 서버 확인처럼 기다리는 중인지 여부. */
-  busy: boolean;
-};
-
-/** 최근 요청 상태별 배지·상태 아이콘. 상태는 색만으로 구분하지 않도록 상태마다 다른 아이콘을 쓴다. */
-const RECENT_STATE_ICONS: Record<RecentRequestState, PopupIconName> = {
-  completed: 'check',
-  expired: 'clock-off',
-  processing: 'loader',
-  queued: 'clock',
 };
 
 /** 최근 요청 행동별 아이콘과 접근 가능한 이름. */
@@ -104,7 +96,7 @@ export function PopupApp() {
   const extractButton = getExtractButtonView(snapshot);
   /** 진행 중이라 형식·품질을 잠그는지 여부. */
   const controlsLocked = isStagePhaseBusy(snapshot.stagePhase);
-  /** 진행 단계 live region 문장(서버 확인 중·대기 중·처리 중·다운로드를 시작했어요). 실패 문장은 오류 줄의 alert가 전한다. */
+  /** 진행 단계 live region 문장(서버 확인 중·대기 중·받는 중·마무리 중·다운로드를 시작했어요). 상태가 바뀔 때만 문장이 바뀌고, 퍼센트마다 읽지 않는다. 실패 문장은 오류 줄의 alert가 전한다. */
   const stageAnnouncement = controlsLocked || snapshot.stagePhase === 'done' ? snapshot.status.message : '';
 
   /** 현재 형식에서 고른 품질. */
@@ -284,7 +276,7 @@ export function PopupApp() {
     <PopupHeader overlayButtonRef={overlayButtonRef} searchButtonRef={searchButtonRef} settingsButtonRef={settingsButtonRef} youtubeOverlay={snapshot.youtubeOverlay} onOpenSearch={() => handleOpenView('search', 'search')} onOpenSettings={(opener) => handleOpenView('settings', opener)} />
     <form className="stage-form" onSubmit={handleSubmit}>
       {hasStageVideo(stageSource)
-        ? <StageThumbnail key={stageSource.thumbnailUrl} phase={snapshot.stagePhase} thumbnailUrl={stageSource.thumbnailUrl} />
+        ? <StageThumbnail key={stageSource.thumbnailUrl} phase={snapshot.stagePhase} progress={snapshot.stageProgress} thumbnailUrl={stageSource.thumbnailUrl} />
         : <PasteField inputRef={sourceInputRef} invalid={stageSource.kind === 'invalid'} sourceUrl={snapshot.options.sourceUrl} onChange={handleSourceUrlChange} onClear={handleClearSourceUrl} />}
       {hasStageVideo(stageSource)
         ? <FilenameLine key={stageSource.videoId} extension={snapshot.fileExtension} filename={snapshot.stageFilename} locked={controlsLocked} onCommit={handleFilenameCommit} />
@@ -294,8 +286,8 @@ export function PopupApp() {
         <ModeToggle disabled={controlsLocked} mode={snapshot.options.mode} onChange={handleModeChange} />
         <QualityBars disabled={controlsLocked} mode={snapshot.options.mode} value={quality} onChange={handleQualityChange} />
       </div>
-      <button aria-label={extractButton.label} className={extractButton.busy ? 'extract-button is-busy' : 'extract-button'} disabled={!snapshot.canDownload} type="submit">
-        <PopupIcon className={extractButton.busy ? 'is-spinning' : undefined} name={extractButton.icon} />
+      <button aria-label={extractButton.label} className="extract-button" disabled={!snapshot.canDownload} type="submit">
+        <PopupIcon name={extractButton.icon} />
       </button>
       <p aria-live="polite" className="visually-hidden" role="status">{stageAnnouncement}</p>
     </form>
@@ -321,40 +313,34 @@ function PopupHeader(props: { /** 썸네일 버튼 권한 상태. */ youtubeOver
   </header>;
 }
 
-/** 무대의 16:9 썸네일. 이미지를 불러오지 못하면 중립 배경과 비디오 아이콘으로 바꾼다. 진행·문제 단계는 그 위에 덮개로 얹는다. */
-function StageThumbnail(props: { /** 무대 진행 단계. */ phase: StagePhase; /** YouTube 썸네일 주소. */ thumbnailUrl: string }) {
+/** 무대의 16:9 썸네일. 이미지를 불러오지 못하면 중립 배경과 비디오 아이콘으로 바꾼다. 진행은 썸네일 바깥 테두리가, 완료·문제는 썸네일 위 덮개가 보인다. */
+function StageThumbnail(props: { /** 무대 진행 단계. */ phase: StagePhase; /** 무대 진행 표시. */ progress: JobProgress; /** YouTube 썸네일 주소. */ thumbnailUrl: string }) {
   /** 썸네일 로드 실패 여부. 영상이 바뀌면 key로 새로 시작한다. */
   const [failed, setFailed] = useState(false);
 
-  return <figure className="stage" data-thumbnail={failed ? 'fallback' : 'image'}>
-    {failed
-      ? <span className="stage__fallback"><PopupIcon name="video" /></span>
-      : <img alt="" className="stage__image" decoding="async" src={props.thumbnailUrl} onError={() => setFailed(true)} />}
-    <StageVeil phase={props.phase} />
-  </figure>;
+  // 테두리는 썸네일 바깥에 놓이므로 모서리를 자르는 figure 밖의 상자가 감싼다.
+  return <div className="stage-frame">
+    <figure className="stage" data-thumbnail={failed ? 'fallback' : 'image'}>
+      {failed
+        ? <span className="stage__fallback"><PopupIcon name="video" /></span>
+        : <img alt="" className="stage__image" decoding="async" src={props.thumbnailUrl} onError={() => setFailed(true)} />}
+      <StageVeil phase={props.phase} />
+    </figure>
+    <ProgressBorder name="추출 진행률" progress={props.progress} shape={PROGRESS_BORDER_SHAPES.stage} />
+  </div>;
 }
 
-/** 무대 위 덮개. 의미는 live region과 오류 줄이 전하므로 덮개 자체는 장식이다. */
+/** 무대 위 덮개. 완료는 초록 덮개, 실패는 어두운 덮개 위 아이콘이다. 진행 중에는 덮지 않아 썸네일이 그대로 보인다. 의미는 live region과 오류 줄이 전하므로 덮개 자체는 장식이다. */
 function StageVeil(props: { /** 무대 진행 단계. */ phase: StagePhase }) {
-  if (props.phase === 'idle') {
+  if (props.phase === 'idle' || isStagePhaseBusy(props.phase)) {
     return null;
   }
 
   return <div aria-hidden="true" className={`stage-veil stage-veil--${props.phase}`} data-veil={props.phase}>
-    {isStagePhaseBusy(props.phase) ? <StageRing /> : null}
-    {props.phase === 'queued' ? <PopupIcon className="stage-veil__icon stage-veil__icon--inner" name="clock" /> : null}
     {props.phase === 'done' ? <PopupIcon className="stage-veil__icon" name="check" /> : null}
     {props.phase === 'failed' ? <PopupIcon className="stage-veil__icon" name="alert" /> : null}
     {props.phase === 'unreachable' ? <PopupIcon className="stage-veil__icon" name="cloud-off" /> : null}
   </div>;
-}
-
-/** 숫자 없는 흰 회전 링. API 진행률은 실제 값이 아니라서 호만 돌린다. */
-function StageRing() {
-  return <svg aria-hidden="true" className="stage-ring" focusable="false" viewBox="0 0 40 40">
-    <circle className="stage-ring__track" cx="20" cy="20" r="17" />
-    <circle className="stage-ring__arc" cx="20" cy="20" pathLength="100" r="17" />
-  </svg>;
 }
 
 /** 실패·서버 연결 실패·설정 저장 실패를 무대 아래 한 줄로 알린다. */
@@ -554,14 +540,13 @@ function OverlayPermissionRow(props: { /** 썸네일 버튼 권한 상태. */ yo
   </>;
 }
 
-/** 무대 아래 최근 요청 줄. 최신 썸네일 몇 개와 더보기 버튼만 두고, 어느 쪽을 눌러도 recent 화면을 연다. */
+/** 무대 아래 최근 요청 줄. 최신 썸네일 몇 개와 더보기 버튼만 두고, 어느 쪽을 눌러도 recent 화면을 연다. 썸네일에는 진행 테두리도 배지도 두지 않는다. */
 function RecentRequestStrip(props: { /** 최신순 최근 요청. */ requests: PopupRecentRequest[]; /** 더보기 버튼 ref. 무대로 돌아오면 포커스를 받는다. */ moreButtonRef: RefObject<HTMLButtonElement | null>; /** recent 화면 열기. */ onOpen: () => void }) {
   return <nav aria-label="최근 요청" className="recent-strip">
     <ul className="recent-strip__list">
       {props.requests.slice(0, RECENT_REQUEST_STRIP_LIMIT).map((request) => <li key={request.jobId} className="recent-strip__item">
         <button aria-label={`${request.title}, ${request.stateLabel}`} className="recent-strip__thumb" data-state={request.state} type="button" onClick={props.onOpen}>
           <VideoThumbnail fallbackIcon={request.mode} thumbnailUrl={request.thumbnailUrl} />
-          <span aria-hidden="true" className={`recent-badge recent-badge--${request.state}`}><PopupIcon className={request.state === 'processing' ? 'is-spinning' : undefined} name={RECENT_STATE_ICONS[request.state]} /></span>
         </button>
       </li>)}
     </ul>
@@ -593,7 +578,10 @@ function RecentRequestRow(props: { /** 그릴 최근 요청. */ request: PopupRe
   const qualityUnit = getQualityUnit(props.request.mode);
 
   return <li className="recent-row" data-job-id={props.request.jobId} data-state={props.request.state}>
-    <VideoThumbnail fallbackIcon={props.request.mode} thumbnailUrl={props.request.thumbnailUrl} />
+    <span className="recent-row__frame">
+      <VideoThumbnail fallbackIcon={props.request.mode} thumbnailUrl={props.request.thumbnailUrl} />
+      <ProgressBorder name={`${props.request.title}, 추출 진행률`} progress={props.request.progress} shape={PROGRESS_BORDER_SHAPES.recent} />
+    </span>
     <div className="recent-row__meta">
       <strong className="recent-row__title">{props.request.title}</strong>
       <span className="recent-row__option">
@@ -603,18 +591,17 @@ function RecentRequestRow(props: { /** 그릴 최근 요청. */ request: PopupRe
         <span aria-hidden="true">·</span>
         <time dateTime={props.request.createdAt}>{formatRecentJobTime(props.request.createdAt)}</time>
       </span>
-      <span className={`recent-row__state recent-row__state--${props.request.state}`}><PopupIcon name={RECENT_STATE_ICONS[props.request.state]} />{props.request.stateLabel}</span>
+      {/* 상태 글자는 상태가 바뀔 때만 바뀌므로 live region이 퍼센트마다 읽지 않는다. */}
+      <span aria-live="polite" className={`recent-row__state recent-row__state--${props.request.state}`} role="status">{props.request.stateLabel}</span>
     </div>
     <RecentRequestActionButton request={props.request} onAction={props.onAction} />
   </li>;
 }
 
-/** 최근 요청 행동 버튼. 대기·처리 중이거나 행동이 없으면 상태 아이콘만 둔다. */
+/** 최근 요청 행동 버튼. 행동이 없으면(진행 중이거나 다시 보낼 원본이 없을 때) 같은 자리를 비워 둔다. */
 function RecentRequestActionButton(props: { /** 그릴 최근 요청. */ request: PopupRecentRequest; /** 항목 행동 실행. */ onAction: (jobId: string) => void }) {
   if (!props.request.action) {
-    return props.request.state === 'queued' || props.request.state === 'processing'
-      ? <span aria-hidden="true" className={`recent-row__wait recent-row__wait--${props.request.state}`}><PopupIcon className={props.request.state === 'processing' ? 'is-spinning' : undefined} name={RECENT_STATE_ICONS[props.request.state]} /></span>
-      : <span aria-hidden="true" className="recent-row__wait" />;
+    return <span aria-hidden="true" className="recent-row__wait" />;
   }
 
   /** 행동 아이콘과 이름. */
@@ -641,12 +628,10 @@ function formatRecentJobTime(createdAt: string): string {
   return new Intl.DateTimeFormat('ko-KR', { day: 'numeric', month: 'long' }).format(date);
 }
 
-/** 추출 버튼의 아이콘과 접근 가능한 이름을 정한다. */
+/** 추출 버튼의 아이콘과 접근 가능한 이름을 정한다. 진행 중에는 아이콘을 바꾸거나 돌리지 않고 잠긴 모양만 보이며, 진행은 썸네일 테두리가 보인다. */
 function getExtractButtonView(snapshot: PopupDownloadSnapshot): ExtractButtonView {
-  if (snapshot.stagePhase === 'checking') return { busy: true, icon: 'loader', label: '서버 확인 중' };
-  if (snapshot.stagePhase === 'queued') return { busy: true, icon: 'loader', label: '대기 중' };
-  if (snapshot.stagePhase === 'processing') return { busy: true, icon: 'loader', label: '처리 중' };
+  if (isStagePhaseBusy(snapshot.stagePhase)) return { icon: 'down', label: snapshot.status.message };
   // 다시 해도 실패할 이유면 다시 시도 대신 잠긴 추출 버튼만 보인다.
-  if (isStagePhaseProblem(snapshot.stagePhase) && snapshot.stageRetryable) return { busy: false, icon: 'retry', label: '다시 시도' };
-  return { busy: false, icon: 'down', label: '추출 시작' };
+  if (isStagePhaseProblem(snapshot.stagePhase) && snapshot.stageRetryable) return { icon: 'retry', label: '다시 시도' };
+  return { icon: 'down', label: '추출 시작' };
 }
