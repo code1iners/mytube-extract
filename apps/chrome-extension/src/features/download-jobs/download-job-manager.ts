@@ -152,9 +152,11 @@ export function createDownloadJobManager(
    * 실패는 Popup에 보이지 않고 Overlay만 쓰므로, 실패가 보이는 요청의 자리를 차지하지 않게 한다.
    */
   function retainRecentJobs(): void {
-    [false, true].forEach((failedGroup) => {
+    (['visible', 'failed'] as const).forEach((group) => {
       /** 이 묶음에 속한 job. */
-      const groupJobs = [...jobs.values()].filter((job) => (job.status === 'failed') === failedGroup);
+      const groupJobs = [...jobs.values()].filter(
+        (job) => (job.status === 'failed' ? 'failed' : 'visible') === group,
+      );
       /** 상한을 넘은 만큼 제거 후보가 될 수 있는 settled job. 오래된 것부터다. */
       const removable = groupJobs
         .filter(isSettled)
