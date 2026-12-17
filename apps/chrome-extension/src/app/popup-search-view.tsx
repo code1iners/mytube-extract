@@ -1,7 +1,7 @@
 import { type ChangeEvent, type FormEvent, type RefObject, useEffect, useState } from 'react';
 import { type DownloadMode, getYoutubeThumbnailUrl } from '../domain/download-options/download-options';
 import { type PopupSearchState, type YoutubeSearchVideo, buildYoutubeSearchPageUrl } from '../domain/youtube-search/youtube-search';
-import { type PopupSearchSnapshot } from '../features/popup-download/popup-download-model';
+import { type PopupSearchSnapshot, type SearchResultRequest } from '../features/popup-download/popup-download-model';
 import { ModeToggle, QualityBars, VideoThumbnail } from './popup-controls';
 import { PopupIcon } from './popup-icons';
 
@@ -18,12 +18,18 @@ export function PopupSearchView(props: {
   quality: string;
   /** 형식·품질을 저장하지 못한 이유. 문제가 없으면 빈 문자열이다. */
   saveProblem: string;
+  /** 결과 영상 ID별 요청 상태. */
+  requests: Record<string, SearchResultRequest>;
   /** 검색칸 ref. 화면을 열면 포커스를 받는다. */
   inputRef: RefObject<HTMLInputElement | null>;
   /** 검색어 제출. */
   onSubmit: (query: string) => void;
   /** 권한 안내에서 허용. 검색칸에 남은 검색어를 함께 넘긴다. */
   onAllowAccess: (query: string) => void;
+  /** 결과 영상을 지금 고른 형식·품질로 요청한다. 다시 시도도 같은 동작이다. */
+  onRequest: (videoId: string) => void;
+  /** 결과 영상을 무대에 올린다. */
+  onOpen: (videoId: string) => void;
   /** 무대로 돌아가기. */
   onBack: () => void;
   /** 형식 변경. */
@@ -82,7 +88,7 @@ export function PopupSearchView(props: {
     </div>
     {state.kind === 'permission' ? <AccessGuide onAllow={() => props.onAllowAccess(draft)} /> : null}
     {state.kind === 'loading' ? <LoadingRows /> : null}
-    {state.kind === 'results' ? <SearchResultList query={props.search.query} videos={state.videos} /> : null}
+    {state.kind === 'results' ? <SearchResultList query={props.search.query} requests={props.requests} videos={state.videos} onOpen={props.onOpen} onRequest={props.onRequest} /> : null}
     <p aria-live="polite" className="visually-hidden" role="status">{getSearchAnnouncement(state)}</p>
   </main>;
 }
@@ -108,29 +114,46 @@ function LoadingRows() {
 }
 
 /** 검색 결과 목록과, 같은 검색어를 YouTube에서 이어서 찾는 링크. */
-function SearchResultList(props: { /** 결과의 검색어. */ query: string; /** 영상 목록. */ videos: YoutubeSearchVideo[] }) {
+function SearchResultList(props: { /** 결과의 검색어. */ query: string; /** 영상 목록. */ videos: YoutubeSearchVideo[]; /** 영상 ID별 요청 상태. */ requests: Record<string, SearchResultRequest>; /** 요청. */ onRequest: (videoId: string) => void; /** 무대에 올리기. */ onOpen: (videoId: string) => void }) {
   return <>
     <ul aria-label="검색 결과" className="search-list">
-      {props.videos.map((video) => <SearchResultRow key={video.videoId} video={video} />)}
+      {props.videos.map((video) => <SearchResultRow key={video.videoId} request={props.requests[video.videoId] ?? IDLE_REQUEST} video={video} onOpen={props.onOpen} onRequest={props.onRequest} />)}
     </ul>
     <a className="search-more" href={buildYoutubeSearchPageUrl(props.query)} rel="noreferrer" target="_blank"><PopupIcon name="external" />YouTube에서 더 보기</a>
   </>;
 }
 
-/** 검색 결과 한 줄: 길이를 얹은 썸네일, 두 줄까지 보이는 제목, 채널, 조회수와 올린 시기. 모르는 값은 자리를 비우지 않고 뺀다. */
-function SearchResultRow(props: { /** 그릴 영상. */ video: YoutubeSearchVideo }) {
+/** 요청 상태를 아직 모르는 결과의 기본 상태. */
+const IDLE_REQUEST: SearchResultRequest = { kind: 'idle' };
+
+/** 검색 결과 한 줄: 길이를 얹은 썸네일, 두 줄까지 보이는 제목, 채널, 조회수와 올린 시기, 요청 상태와 버튼. 모르는 값은 자리를 비우지 않고 뺀다. */
+function SearchResultRow(props: { /** 그릴 영상. */ video: YoutubeSearchVideo; /** 이 영상의 요청 상태. */ request: SearchResultRequest; /** 요청. */ onRequest: (videoId: string) => void; /** 무대에 올리기. */ onOpen: (videoId: string) => void }) {
   /** 조회수와 올린 시기 한 줄. */
   const detail = [props.video.viewCount, props.video.publishedTime].filter(Boolean).join(' · ');
+  /** 요청 상태 한 줄. 요청하지 않았거나 진행 중이면 비어 있다. */
+  const statusText = props.request.kind === 'done' ? '완료' : props.request.kind === 'failed' ? props.request.message : '';
+  /** 다시 시도할 수 있는 실패인지 여부. */
+  const retryable = props.request.kind === 'failed' && props.request.retryable;
+  /** 다운로드나 다시 시도 버튼을 보일지 여부. 진행 중이거나 다시 해도 실패할 요청이면 숨긴다. */
+  const showAction = props.request.kind === 'idle' || props.request.kind === 'done' || retryable;
 
-  return <li className="search-row" data-video-id={props.video.videoId}>
-    <span className="search-row__thumb">
+  return <li className="search-row" data-request={props.request.kind} data-video-id={props.video.videoId}>
+    {/* 썸네일은 같은 동작의 제목 버튼이 키보드와 보조 기술을 맡으므로 포인터 전용 보조 입구로 둔다. */}
+    <button aria-hidden="true" className="search-row__thumb" tabIndex={-1} type="button" onClick={() => props.onOpen(props.video.videoId)}>
       <VideoThumbnail fallbackIcon="video" thumbnailUrl={getYoutubeThumbnailUrl(props.video.videoId)} />
-      {props.video.duration ? <span className="search-row__duration"><span className="visually-hidden">길이 </span>{props.video.duration}</span> : null}
-    </span>
+      {props.video.duration ? <span className="search-row__duration">{props.video.duration}</span> : null}
+    </button>
     <div className="search-row__meta">
-      <strong className="search-row__title" title={props.video.title}>{props.video.title}</strong>
+      <button className="search-row__title" type="button" onClick={() => props.onOpen(props.video.videoId)}>{props.video.title}</button>
+      {props.video.duration ? <span className="visually-hidden">길이 {props.video.duration}</span> : null}
       {props.video.channelName ? <span className="search-row__detail">{props.video.channelName}</span> : null}
       {detail ? <span className="search-row__detail">{detail}</span> : null}
+      <span aria-live="polite" className={props.request.kind === 'failed' ? 'search-row__status is-failed' : 'search-row__status'} role="status">{statusText}</span>
+    </div>
+    <div className="search-row__action">
+      {showAction
+        ? <button aria-label={`${props.video.title}, ${retryable ? '다시 시도' : '다운로드'}`} className="icon-button" type="button" onClick={() => props.onRequest(props.video.videoId)}><PopupIcon name={retryable ? 'retry' : 'down'} /></button>
+        : null}
     </div>
   </li>;
 }

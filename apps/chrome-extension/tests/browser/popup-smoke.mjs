@@ -107,6 +107,9 @@ const staticServer = await createStaticServer(extensionOutputRoot);
   console.error('[popup-smoke] pasted video title after acceptance ok');
   await verifySearchFlow(staticServer.origin);
   console.error('[popup-smoke] search permission and results flow ok');
+  /** 검색 결과 요청 flow에서 수집한 fake API 요청 본문. */
+  const searchRequestBodies = await verifySearchRequestFlow(staticServer.origin);
+  console.error('[popup-smoke] search result request and stage flow ok');
   await verifyZoom200Flow(staticServer.origin);
   console.error('[popup-smoke] 200% zoom flow ok');
 
@@ -119,6 +122,7 @@ const staticServer = await createStaticServer(extensionOutputRoot);
         fakeApiRequests,
         pastedTitleFakeApiRequests,
         recentFakeApiRequests,
+        searchRequestBodies,
         rejectedFakeApiRequests,
         unavailableFakeApiRequests,
         status: 'ok',
@@ -1156,7 +1160,7 @@ async function verifySearchFlow(origin) {
     }
 
     for (const text of ['4:07', '59만회 · 3년 전']) {
-      await rows.nth(1).getByText(text).waitFor({ timeout: 10000 });
+      await rows.nth(1).getByText(text, { exact: true }).waitFor({ timeout: 10000 });
     }
 
     await expectNoHorizontalOverflow(page);
@@ -1199,6 +1203,117 @@ async function verifySearchFlow(origin) {
     if ((await page.evaluate(() => globalThis.__myTubeExtractOverlayEnableCount ?? 0)) !== 0) {
       throw new Error('Expected the search permission to leave the thumbnail button off.');
     }
+  } finally {
+    await browser.close();
+  }
+}
+
+/** 결과의 다운로드 버튼 → 요청·완료·다운로드 시작, 제목을 눌러 무대에 올리기, 검색칸의 영상 주소를 가짜 결과 페이지로 확인한다. */
+async function verifySearchRequestFlow(origin) {
+  /** Browser instance. */
+  const browser = await chromium.launch();
+  /** Browser page. */
+  const page = await browser.newPage({ viewport: { width: 360, height: 600 } });
+  /** Fake API 요청 목록. */
+  const requests = [];
+  /** Fake API가 받은 요청 본문 목록. */
+  const requestBodies = [];
+
+  try {
+    await routeMyTubeExtractApi(page, { requestBodies, requests, healthOk: true });
+    await routeYoutubeThumbnails(page, { available: true });
+    /** 가짜 검색 결과 페이지가 받은 요청 수. */
+    let searchRequestCount = 0;
+
+    await page.route('https://www.youtube.com/results**', (route) => {
+      searchRequestCount += 1;
+
+      return route.fulfill({
+        body: fakeSearchPageHtml,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/html; charset=utf-8' },
+        status: 200,
+      });
+    });
+    await installFakeChromeApi(page, {
+      currentTabTitle: '무대 영상 - YouTube',
+      storedOptions: { mode: 'audio' },
+      youtubePermissionGranted: true,
+    });
+    await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+    await page.getByRole('textbox', { name: 'YouTube 검색' }).fill('토마토 파스타 만들기');
+    await page.keyboard.press('Enter');
+
+    /** 결과 줄 목록. */
+    const rows = page.getByRole('list', { name: '검색 결과' }).getByRole('listitem');
+
+    await rows.first().waitFor({ timeout: 10000 });
+
+    /** 두 번째 결과 줄. */
+    const row = rows.nth(1);
+    /** 두 번째 결과의 영상 ID. */
+    const videoId = await row.getAttribute('data-video-id');
+    /** 두 번째 결과의 제목. */
+    const title = (await row.locator('.search-row__title').textContent()) ?? '';
+
+    // 다운로드 버튼은 고른 형식·품질로 바로 요청하고, 가짜 서버가 바로 완료해 주므로 완료와 다운로드 시작까지 이어진다.
+    await row.getByRole('button', { name: `${title}, 다운로드` }).click();
+    await row.getByText('완료', { exact: true }).waitFor({ timeout: 10000 });
+    await row.getByRole('button', { name: `${title}, 다운로드` }).waitFor({ timeout: 10000 });
+    await saveThemedScreenshots(page, 'popup-search-requested');
+
+    /** 가짜 API가 받은 job 생성 요청 본문. */
+    const createdJobBody = requestBodies.find((body) => body.path === '/downloads');
+
+    if (
+      createdJobBody?.body.type !== 'audio' ||
+      createdJobBody.body.quality !== '192' ||
+      createdJobBody.body.url !== `https://www.youtube.com/watch?v=${videoId}`
+    ) {
+      throw new Error(`Unexpected job create body: ${JSON.stringify(createdJobBody)}`);
+    }
+
+    /** Fake Chrome downloads API가 요청한 filename. */
+    const downloadFilename = await page.evaluate(() => globalThis.__myTubeExtractDownloadFilename);
+
+    // 제목이 있으면 제목 기반 이름이고, 영상 ID로 시작하면 제목을 쓰지 못한 것이다.
+    if (!downloadFilename?.endsWith('.mp3') || downloadFilename.startsWith(String(videoId))) {
+      throw new Error(`Expected a title-based download filename, got ${downloadFilename}`);
+    }
+
+    await expectNoHorizontalOverflow(page);
+
+    // 제목을 누르면 그 영상과 제목이 무대에 오른다.
+    await row.locator('.search-row__title').click();
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+
+    /** 무대 영상의 썸네일 주소. */
+    const stageImage = await page.locator('figure.stage img').getAttribute('src');
+
+    if (!stageImage?.includes(String(videoId))) {
+      throw new Error(`Expected the chosen video on the stage, got ${stageImage}`);
+    }
+
+    // 검색칸에 영상 주소를 넣으면 검색하지 않고 그 영상이 무대에 오른다.
+    await page.getByRole('button', { name: 'YouTube 검색' }).click();
+
+    /** 주소를 넣기 전까지 받은 검색 요청 수. */
+    const searchRequestCountBefore = searchRequestCount;
+
+    await page.getByRole('textbox', { name: 'YouTube 검색' }).fill('https://youtu.be/abc123_DEF0');
+    await page.keyboard.press('Enter');
+    await page.locator('figure.stage').waitFor({ timeout: 10000 });
+
+    if (!(await page.locator('figure.stage img').getAttribute('src'))?.includes('abc123_DEF0')) {
+      throw new Error('Expected the pasted address video on the stage.');
+    }
+
+    if (searchRequestCount !== searchRequestCountBefore) {
+      throw new Error('Expected the address not to be searched.');
+    }
+
+    return requestBodies;
   } finally {
     await browser.close();
   }

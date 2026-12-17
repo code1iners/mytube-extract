@@ -2395,3 +2395,208 @@ describe('popup search', () => {
     });
   });
 });
+
+describe('popup search requests', () => {
+  /** 테스트용 검색 결과 영상 둘. */
+  const videos = [
+    createSearchVideo({ title: '토마토 파스타', videoId: 'pastaVID001' }),
+    createSearchVideo({ title: '크림 리조또', videoId: 'risottoVID2' }),
+  ];
+
+  /** 검색을 끝낸 model과 dependency를 만든다. 저장 목록 구독자를 잡아 두어 job 변화를 흉내 낼 수 있다. */
+  async function openResults(overrides: PopupDownloadModelDependencyOverrides = {}, initialJobs: DownloadJob[] = []) {
+    /** Background가 알리는 job 목록 구독자. */
+    let publishJobs: (jobs: DownloadJob[]) => void = () => {};
+    /** Popup model dependency. */
+    const dependencies = createDependencies({
+      ...overrides,
+      downloadJobs: {
+        getJobs: vi.fn().mockResolvedValue(initialJobs),
+        subscribeJobs: vi.fn((listener: (jobs: DownloadJob[]) => void) => {
+          publishJobs = listener;
+          return () => {};
+        }),
+        submitJob: vi.fn((input: { sourceUrl: string }) =>
+          Promise.resolve(createJob({ jobId: `job-${input.sourceUrl.slice(-11)}`, sourceUrl: input.sourceUrl })),
+        ),
+        ...overrides.downloadJobs,
+      },
+      youtubeOverlay: { hasPermission: vi.fn().mockResolvedValue(true), ...overrides.youtubeOverlay },
+      youtubeSearch: { search: vi.fn().mockResolvedValue({ kind: 'results', videos }), ...overrides.youtubeSearch },
+    });
+    /** Popup download model. */
+    const model = createPopupDownloadModel(dependencies);
+
+    await model.initialize();
+    model.openView('search');
+    await model.submitSearch('파스타');
+
+    return { dependencies, model, publishJobs: (jobs: DownloadJob[]) => publishJobs(jobs) };
+  }
+
+  /** 결과 한 줄의 요청 상태. */
+  function requestOf(model: ReturnType<typeof createPopupDownloadModel>, videoId: string) {
+    return model.getSnapshot().searchRequests[videoId];
+  }
+
+  it('requests the chosen format and quality with a title-based filename through the background submit path', async () => {
+    const { dependencies, model } = await openResults();
+
+    await model.updateOption('mode', 'video');
+    await model.updateOption('resolution', '1080');
+    await model.requestSearchResult('pastaVID001');
+
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledWith({
+      apiBaseUrl: DEFAULT_DOWNLOAD_OPTIONS.apiBaseUrl,
+      localFilename: '토마토 파스타.mp4',
+      mode: 'video',
+      quality: '1080',
+      sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001',
+    });
+  });
+
+  it('lets several results be requested one after another and hides the button only of the ones in progress', async () => {
+    const { dependencies, model } = await openResults();
+
+    await model.requestSearchResult('pastaVID001');
+    await model.requestSearchResult('risottoVID2');
+
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(2);
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'busy' });
+  });
+
+  it('hides the button while the request is being submitted and refuses a second press', async () => {
+    /** 제출 응답을 끝내는 함수. */
+    let finishSubmit: (job: DownloadJob) => void = () => {};
+    const { dependencies, model } = await openResults({
+      downloadJobs: {
+        submitJob: vi.fn(
+          () =>
+            new Promise<DownloadJob>((resolve) => {
+              finishSubmit = resolve;
+            }),
+        ),
+      },
+    });
+    /** 첫 제출. */
+    const first = model.requestSearchResult('pastaVID001');
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
+
+    await model.requestSearchResult('pastaVID001');
+    finishSubmit(createJob({ sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' }));
+    await first;
+
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the latest request of the same video: busy while in progress, then done with the button back', async () => {
+    const { model, publishJobs } = await openResults();
+
+    await model.requestSearchResult('pastaVID001');
+    publishJobs([createJob({ displayStatus: 'processing', jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', status: 'processing' })]);
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+
+    publishJobs([createCompletedJob({ jobId: 'job-pastaVID001', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })]);
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'done' });
+  });
+
+  it('shows a request that was already running when the popup opened, and treats an expired one as not requested', async () => {
+    const { model } = await openResults({}, [
+      createJob({ displayStatus: 'processing', jobId: 'job-a', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', status: 'processing' }),
+      createCompletedJob({ displayStatus: 'expired', jobId: 'job-b', sourceUrl: 'https://www.youtube.com/watch?v=risottoVID2' }),
+    ]);
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
+  });
+
+  it('shows the failure reason with a retry for a failure that can succeed, and retries with the same condition', async () => {
+    const { dependencies, model } = await openResults({}, [
+      createJob({ displayStatus: 'failed', errorCode: 'EXTRACTION_FAILED', jobId: 'job-a', message: '추출하지 못했어요.', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', status: 'failed' }),
+    ]);
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'failed', message: '추출하지 못했어요.', retryable: true });
+
+    await model.requestSearchResult('pastaVID001');
+
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'audio', quality: '192', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' }),
+    );
+  });
+
+  it('gives only the reason and no request for a failure that would fail again, until the format or quality changes', async () => {
+    const { dependencies, model } = await openResults({}, [
+      createJob({ displayStatus: 'failed', errorCode: 'VIDEO_TOO_LARGE', jobId: 'job-a', message: '파일이 너무 커요.', sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001', status: 'failed' }),
+    ]);
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'failed', message: '파일이 너무 커요.', retryable: false });
+
+    await model.requestSearchResult('pastaVID001');
+    expect(dependencies.downloadJobs.submitJob).not.toHaveBeenCalled();
+
+    await model.updateOption('bitrate', '128');
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'idle' });
+
+    await model.requestSearchResult('pastaVID001');
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledWith(expect.objectContaining({ quality: '128' }));
+  });
+
+  it('keeps a submit that never became a job as a failure of that result only, and allows retrying it', async () => {
+    const { dependencies, model } = await openResults({
+      downloadJobs: { submitJob: vi.fn().mockRejectedValueOnce(new DownloadJobSubmitError('unreachable', '서버에 연결하지 못했어요.')).mockResolvedValue(createJob({ sourceUrl: 'https://www.youtube.com/watch?v=pastaVID001' })) },
+    });
+
+    await model.requestSearchResult('pastaVID001');
+
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'failed', message: '서버에 연결하지 못했어요.', retryable: true });
+    expect(requestOf(model, 'risottoVID2')).toEqual({ kind: 'idle' });
+
+    await model.requestSearchResult('pastaVID001');
+
+    expect(dependencies.downloadJobs.submitJob).toHaveBeenCalledTimes(2);
+    expect(requestOf(model, 'pastaVID001')).toEqual({ kind: 'busy' });
+  });
+
+  it('puts the video and its title on the stage when the thumbnail or title is chosen', async () => {
+    const { model } = await openResults();
+
+    model.openSearchResult('risottoVID2');
+
+    expect(model.getSnapshot()).toMatchObject({
+      options: { sourceUrl: 'https://www.youtube.com/watch?v=risottoVID2' },
+      stageFilename: '크림 리조또',
+      stageSource: { title: '크림 리조또', videoId: 'risottoVID2' },
+      view: 'main',
+    });
+  });
+
+  it('puts a supported video address typed in the search box on the stage without searching', async () => {
+    const { dependencies, model } = await openResults();
+
+    vi.mocked(dependencies.youtubeSearch.search).mockClear();
+    await model.submitSearch(' https://youtu.be/abc123_DEF0 ');
+
+    expect(dependencies.youtubeSearch.search).not.toHaveBeenCalled();
+    expect(model.getSnapshot()).toMatchObject({
+      options: { sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0' },
+      stageSource: { videoId: 'abc123_DEF0' },
+      view: 'main',
+    });
+    expect(model.getSnapshot().search.query).toBe('파스타');
+  });
+
+  it('searches for text that is not a supported video address', async () => {
+    const { dependencies, model } = await openResults();
+
+    await model.submitSearch('https://example.com/watch?v=abc123_DEF0');
+
+    expect(dependencies.youtubeSearch.search).toHaveBeenLastCalledWith('https://example.com/watch?v=abc123_DEF0');
+    expect(model.getSnapshot().view).toBe('search');
+  });
+});

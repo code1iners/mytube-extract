@@ -1,5 +1,5 @@
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import { type FileExtension, DOWNLOAD_MODE_LABELS } from '../domain/download-options/download-options';
+import { type FileExtension, DOWNLOAD_MODE_LABELS, parseYoutubeVideoId } from '../domain/download-options/download-options';
 import { getQualityUnit } from '../domain/download-options/quality-options';
 import { type PopupView, type StagePhase, type StageSource, OPTIONS_SAVE_FAILED_STATUS, hasStageVideo, isStagePhaseBusy, isStagePhaseProblem } from '../domain/popup-state/popup-state';
 import { type RecentRequestAction, type RecentRequestState, RECENT_REQUEST_STRIP_LIMIT } from '../domain/recent-request/recent-request';
@@ -241,6 +241,21 @@ export function PopupApp() {
     void getPopupModel().updateOption('filename', filename.trim());
   }
 
+  /** 검색칸 제출을 처리한다. 영상 주소면 무대로 바뀌므로 무대에서 포커스를 받을 자리를 기록한다. */
+  function handleSubmitSearch(query: string) {
+    if (parseYoutubeVideoId(query)) {
+      pendingFocusRef.current = 'main';
+    }
+
+    void getPopupModel().submitSearch(query);
+  }
+
+  /** 검색 결과의 영상을 무대에 올린다. */
+  function handleOpenSearchResult(videoId: string) {
+    pendingFocusRef.current = 'main';
+    getPopupModel().openSearchResult(videoId);
+  }
+
   /** form submit으로 서버 확인과 다운로드 요청을 시작한다. */
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -262,7 +277,7 @@ export function PopupApp() {
   }
 
   if (snapshot.view === 'search') {
-    return <PopupSearchView inputRef={searchInputRef} mode={snapshot.options.mode} quality={quality} saveProblem={snapshot.optionsSaveFailed ? OPTIONS_SAVE_FAILED_STATUS.message : ''} search={snapshot.search} onAllowAccess={(query) => void getPopupModel().allowSearchAccess(query)} onBack={() => handleOpenView('main')} onModeChange={handleModeChange} onQualityChange={handleQualityChange} onSubmit={(query) => void getPopupModel().submitSearch(query)} />;
+    return <PopupSearchView inputRef={searchInputRef} mode={snapshot.options.mode} quality={quality} requests={snapshot.searchRequests} saveProblem={snapshot.optionsSaveFailed ? OPTIONS_SAVE_FAILED_STATUS.message : ''} search={snapshot.search} onAllowAccess={(query) => void getPopupModel().allowSearchAccess(query)} onBack={() => handleOpenView('main')} onModeChange={handleModeChange} onOpen={handleOpenSearchResult} onQualityChange={handleQualityChange} onRequest={(videoId) => void getPopupModel().requestSearchResult(videoId)} onSubmit={handleSubmitSearch} />;
   }
 
   return <main className="popup-shell" data-view="main" data-phase={snapshot.stagePhase} data-stage={stageSource.kind} data-status={snapshot.status.kind}>
