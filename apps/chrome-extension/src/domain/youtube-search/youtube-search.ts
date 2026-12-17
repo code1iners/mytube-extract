@@ -93,6 +93,7 @@ function isStoredVideo(value: unknown): value is YoutubeSearchVideo {
 
 /** 저장소에서 읽은 값을 마지막 검색으로 해석한다. 다른 버전이 남긴 값처럼 모양이 맞지 않으면 null이다. */
 export function parseStoredPopupSearch(value: unknown): StoredPopupSearch | null {
+  // 1. 객체이고 검색어가 있어야 이어 갈 검색이다.
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -104,6 +105,7 @@ export function parseStoredPopupSearch(value: unknown): StoredPopupSearch | null
     return null;
   }
 
+  // 2. 결과를 받기 전에 닫혔다면 검색어만 남아 있다.
   if (stored.result === null || stored.result === undefined) {
     return { query: stored.query, result: null };
   }
@@ -115,6 +117,7 @@ export function parseStoredPopupSearch(value: unknown): StoredPopupSearch | null
   /** 저장된 결과의 필드 맵. */
   const result = stored.result as Record<string, unknown>;
 
+  // 3. 결과 종류별로 필요한 필드만 옮겨, 다른 버전이 남긴 여분의 값은 버린다.
   if (result.kind === 'empty' || result.kind === 'network-failed' || result.kind === 'page-unreadable') {
     return { query: stored.query, result: { kind: result.kind } };
   }
