@@ -1100,20 +1100,20 @@ async function verifySettingsFlow(origin) {
     await expectOverlayDot(page, 'on');
     await saveScreenshot(page, 'popup-header-on-light.png');
 
-    // 설정 아이콘으로도 같은 화면이 열린다. 스위치를 끄면 YouTube 권한을 해제한다.
+    // 설정 아이콘으로도 같은 화면이 열린다. 스위치를 꺼도 YouTube 권한은 해제하지 않는다.
     await page.getByRole('button', { name: '설정', exact: true }).click();
     await page.getByRole('heading', { name: '설정' }).waitFor({ timeout: 10000 });
     await overlaySwitch.click();
     await expectSwitchChecked(overlaySwitch, false);
 
-    /** 권한 해제 결과. */
+    /** 끄기 뒤 권한 상태. */
     const removal = await page.evaluate(() => ({
       count: globalThis.__myTubeExtractYoutubePermissionRemoveCount ?? 0,
       granted: globalThis.__myTubeExtractYoutubePermissionGranted,
     }));
 
-    if (removal.count !== 1 || removal.granted !== false) {
-      throw new Error(`Expected the switch to remove the YouTube permission: ${JSON.stringify(removal)}`);
+    if (removal.count !== 0 || removal.granted !== true) {
+      throw new Error(`Expected the switch to keep the YouTube permission: ${JSON.stringify(removal)}`);
     }
 
     await page.getByRole('button', { name: '뒤로' }).click();
@@ -1153,6 +1153,23 @@ async function verifySettingsFlow(origin) {
 
     if ((await reopenedPage.evaluate(() => document.documentElement.dataset.theme)) !== 'light') {
       throw new Error('Expected the reopened popup to keep the light theme preference.');
+    }
+
+    // 권한은 있지만 썸네일 버튼 설정을 꺼 둔 사용자는 꺼진 상태로 보이고, 권한은 그대로 남는다.
+    /** 권한은 남아 있고 설정만 꺼 둔 채로 연 page. */
+    const settingOffPage = await context.newPage();
+
+    await routeYoutubeThumbnails(settingOffPage, { available: true });
+    await installFakeChromeApi(settingOffPage, {
+      storedOptions: { youtubeOverlayEnabled: false },
+      youtubePermissionGranted: true,
+    });
+    await settingOffPage.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+    await settingOffPage.getByRole('button', { name: '썸네일 버튼 설정, 꺼짐' }).waitFor({ timeout: 10000 });
+    await expectOverlayDot(settingOffPage, 'off');
+
+    if (!(await settingOffPage.evaluate(() => globalThis.__myTubeExtractYoutubePermissionGranted))) {
+      throw new Error('Expected the YouTube permission to stay while the thumbnail button setting is off.');
     }
   } finally {
     await browser.close();

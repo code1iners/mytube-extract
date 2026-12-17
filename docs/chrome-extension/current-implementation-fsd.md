@@ -9,7 +9,7 @@
 - 확장 프로그램 소스는 `apps/chrome-extension` workspace package가 소유한다.
 - WXT가 Manifest V3 build output을 생성하며 source `manifest.json`은 두지 않는다.
 - popup entrypoint는 `entrypoints/popup/index.html`과 `entrypoints/popup/main.tsx`가 소유한다.
-- Popup과 YouTube 썸네일 Overlay를 함께 제공한다. 정적 `content_scripts`는 사용하지 않고, 사용자가 Popup에서 선택 Host Permission을 허용한 뒤 Background가 `youtube-overlay.js` unlisted script를 주입한다.
+- Popup과 YouTube 썸네일 Overlay를 함께 제공한다. 정적 `content_scripts`는 사용하지 않고, 사용자가 Popup에서 선택 Host Permission을 허용하고 썸네일 버튼 설정을 켠 뒤 Background가 `youtube-overlay.js` unlisted script를 주입한다.
 - `entrypoints/background.ts`는 MV3 service worker로 permission 상태, YouTube 탭 주입, runtime message 검증, download job 생성·조회·자동 다운로드를 담당한다.
 - React popup UI는 `src/app/popup-app.tsx`(아이콘은 `src/app/popup-icons.tsx`)가 소유하며, model snapshot에서 도출한 값만 그린다.
 - `src/features/popup-download/popup-download-model.ts`는 popup 초기화, 형식·품질 저장/로드, 활성 탭 자동 읽기, YouTube URL 입력 검증, 무대 원본(`StageSource`)·진행 단계(`StagePhase`)·화면(`PopupView`) 도출, Background job bridge를 통한 제출, 최근 요청 행동, YouTube Overlay 권한 켜기·끄기 상태 전이를 담당한다.
@@ -96,7 +96,7 @@ API base URL은 `WXT_MYTUBE_EXTRACT_API_BASE_URL` 환경 변수로 정하며 pop
 
 - 헤더의 격자 아이콘과 설정 아이콘이 Popup 안의 `settings` 화면을 연다. 격자 아이콘의 표시는 썸네일 버튼 상태를 색과 모양으로 함께 보여 준다: 아이콘 없는 빨간 점 = 아직 켜지 않음, 초록 체크 배지 = 켜짐, crimson 느낌표 배지 = 거부·오류. 격자 아이콘의 접근 가능한 이름은 `썸네일 버튼 설정, 꺼짐`처럼 행동(설정 열기)과 상태를 함께 말한다.
 - 테마 선호는 시스템·라이트·다크 세 칸(모니터·해·달 아이콘)이고 기존 저장 방식을 유지한다.
-- 썸네일 버튼 행: 꺼짐(스위치) → 켜기(권한 요청 중 회전 아이콘) → 켜짐(스위치 on), 거부·오류는 crimson 행·이유 한 줄(거부: `권한이 거부되어 표시하지 않아요. 권한을 다시 요청해 보세요.`)·`권한 다시 요청` 버튼이다. 켜진 스위치를 끄면 YouTube optional host permission을 제거하고 이후 자동 주입이 멈춘다. 이미 열린 탭의 버튼은 다음 이동이나 새로고침 때 사라진다.
+- 썸네일 버튼 행: 꺼짐(스위치) → 켜기(권한 요청 중 회전 아이콘) → 켜짐(스위치 on), 거부·오류는 crimson 행·이유 한 줄(거부: `권한이 거부되어 표시하지 않아요. 권한을 다시 요청해 보세요.`)·`권한 다시 요청` 버튼이다. 켜진 스위치를 끄면 썸네일 버튼 설정만 끄고 YouTube optional host permission은 그대로 두며, 이후 자동 주입이 멈춘다. 이미 열린 탭의 버튼은 다음 이동이나 새로고침 때 사라진다. 권한을 밖(Chrome 확장 프로그램 설정)에서 취소하면 스위치와 헤더 점이 꺼진 상태로 보인다.
 - 저작권·플랫폼 정책 안내와 완료 파일 보관 기간(job의 `retentionDays`, 기본 7일) 안내를 보여 준다.
 
 ### 사용자 승인 동작 (2026-11-13 리뷰 결정)
@@ -109,11 +109,14 @@ spec에 따로 적히지 않았거나 해석이 갈리는 아래 동작은 현�
 - 파일명 편집 중 Escape는 편집을 취소하고 이전 이름으로 돌아간다.
 - 형식·품질 저장에 실패하면 `설정을 저장하지 못했어요.` 오류 한 줄로 알린다.
 - 최근 요청 행동은 실행 중에 같은 항목을 다시 누를 수 없게 잠그고, 시작 성공(`다운로드를 다시 시작했어요`·`다시 요청했어요`)을 live region으로 알린다.
-- 썸네일 버튼 끄기(권한 해제)가 실패하면 실제 권한을 다시 읽어, 남아 있으면 켜짐 그대로 끄지 못한 이유 한 줄만 보인다.
+- 썸네일 버튼 끄기(설정 저장)가 실패하면 실제 상태를 다시 읽어, 켜져 있으면 켜짐 그대로 끄지 못한 이유 한 줄만 보인다.
 
 ### YouTube 썸네일 Overlay
 
-- Popup 설정 화면의 썸네일 버튼 스위치를 켤 때 `https://www.youtube.com/*` optional Host Permission을 요청하고, 끌 때 해제한다.
+- 썸네일 버튼 설정(`chrome.storage.local`의 `youtubeOverlayEnabled`)은 `https://www.youtube.com/*` optional Host Permission과 따로 저장한다. Overlay는 설정이 켜져 있고 권한도 있을 때만 주입한다(시작할 때, 탭을 옮길 때, 활성 탭에 주입할 때 모두).
+- Popup 설정 화면의 썸네일 버튼 스위치를 켤 때 권한이 없으면 요청한 뒤 설정을 켜고, 끌 때는 설정만 끈다. 권한은 해제하지 않는다.
+- 설정값이 없는 기존 설치는 처음 읽을 때 현재 권한 보유 여부를 첫 설정값으로 저장해 업데이트 뒤에도 켠 상태를 유지한다. 권한 요청은 이 이관을 먼저 끝낸 뒤에 한다(`requestPermission`). 순서가 바뀌면 권한만 허용한 사용자의 썸네일 버튼이 켜진다.
+- 설정은 켜져 있는데 권한이 밖에서 취소됐으면 다음에 읽을 때 설정도 꺼 둬, 나중에 권한만 다시 허용돼도 썸네일 버튼이 되살아나지 않는다.
 - 권한을 거부해도 Popup의 무대·붙여넣기·파일명 편집·오류 복구 흐름은 계속 사용할 수 있다.
 - 권한이 허용되면 홈, 검색 결과, 구독 피드, 시청 페이지 추천 영역, 채널 홈·동영상 탭·채널 안 검색(`/@handle`, `/channel/<id>`, `/c/<name>`, `/user/<name>` 아래의 탭 없음·`featured`·`videos`·`search`)의 일반 영상 카드에만 Overlay를 표시한다. Shorts URL과 재생목록·믹스 카드는 제외한다. 채널의 Shorts·라이브·재생목록 등 다른 탭에는 표시하지 않는다.
 - 썸네일에 마우스를 올리거나 키보드로 포커스하면 오른쪽 위에 형식 원형 아이콘 버튼 두 개(오디오·비디오)와 품질 막대 세 개가 나타난다. 오디오를 고르면 막대 숫자가 `128 / 192 / 320`(kbps), 비디오면 `360 / 720 / 1080`(p)이 된다. 형식 선택은 같은 페이지 안에서만 기억한다.
@@ -205,7 +208,7 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 - `downloads` 권한은 Chrome downloads API로 다운로드를 시작하는 데 사용한다.
 - `activeTab`은 확장 아이콘 클릭으로 부여되며, Popup이 열릴 때 활성 탭 URL·제목을 한 번 읽는 데 사용한다. 이 때문에 manifest 권한을 늘리지 않는다.
 - `scripting`은 권한 허용 후 현재 YouTube 탭에 `youtube-overlay.js`를 주입하는 데 사용한다.
-- `optional_host_permissions`는 `https://www.youtube.com/*` 하나만 선언한다. YouTube 권한은 사용자가 Popup 설정 화면의 썸네일 버튼 스위치를 켤 때만 요청하고, 끌 때 해제한다.
+- `optional_host_permissions`는 `https://www.youtube.com/*` 하나만 선언한다. YouTube 권한은 사용자가 Popup 설정 화면의 썸네일 버튼 스위치를 켤 때 요청한다. 스위치를 꺼도 권한은 해제하지 않으며, 범위는 늘리지 않는다.
 - `content_scripts` manifest 등록은 사용하지 않는다. WXT unlisted script 산출물은 Background의 `chrome.scripting.executeScript()`로 주입한다.
 - `web_accessible_resources`는 YouTube Shadow Root에서 기존 `public/fonts/PretendardVariable.woff2`를 사용할 수 있도록 YouTube match에 한해 노출한다.
 - `host_permissions`는 `WXT_MYTUBE_EXTRACT_API_BASE_URL`, `MYTUBE_EXTRACT_API_BASE_URL`, `WXT_MEDIA_NEST_API_BASE_URL`, `MEDIA_NEST_API_BASE_URL` 순서로 origin을 고르고, 값이 없거나 URL parsing에 실패하면 `https://mytube-extract-api.codeliners.cc/*`를 사용한다. 값은 셸 환경 변수와 `apps/chrome-extension/.env*` 파일에서 읽고, 셸 값이 우선한다. WXT가 config module을 평가한 뒤에 `.env`를 적재하므로 `manifest`는 함수로 두어 runtime `import.meta.env`와 같은 주소를 보게 한다. `tools/verify-extension-package.js`도 같은 `.env*` 파일 순서로 기대값을 계산한다. 운영 build는 `https://mytube-extract-api.codeliners.cc/*`, 로컬 dev는 `http://127.0.0.1:5011/*`만 필요하다.
@@ -225,7 +228,7 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 - Content Script는 `youtube-overlay-download` 메시지에 mode, 숫자 quality, video ID, 제목을 담아 전달한다. Popup도 `download-job-submit` 메시지로 mode·문자열 quality·원본 URL·로컬 파일명을 전달한다.
 - Background는 두 메시지를 다시 검증하고 공용 job manager에서 job 생성·폴링·active/recent storage 저장·알림·`chrome.downloads.download()`를 수행한다.
 - Background의 `/health` 확인과 다운로드 URL 실행은 확장 API host permission 경계에서 수행하므로 API CORS 계약은 변경하지 않는다.
-- Popup은 `youtube-overlay-enable` 메시지로 현재 활성 YouTube 탭 주입을 요청한다. 이후 YouTube navigation과 새 탭은 권한 상태를 확인한 뒤 자동 주입한다.
+- Popup은 `youtube-overlay-enable` 메시지로 현재 활성 YouTube 탭 주입을 요청한다. 이후 YouTube navigation과 새 탭은 썸네일 버튼 설정과 권한을 모두 확인한 뒤 자동 주입한다.
 
 ## 다운로드 실행 방식 결정
 

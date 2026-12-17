@@ -28,7 +28,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 10. YouTube 탭을 보고 있는 사용자로서, 나는 popup을 열자마자 현재 탭 영상이 무대에 올라오기를 원한다. 그래서 버튼을 더 누르지 않고 추출 버튼만 누르면 된다.
 11. YouTube 목록을 탐색하는 사용자로서, 나는 일반 영상 썸네일에 마우스를 올려 형식 아이콘(오디오·비디오)을 고르고 싶다. 그래서 URL을 복사하지 않고 추출을 시작할 수 있다.
 12. 썸네일에서 추출하는 사용자로서, 나는 128/192/320 kbps 또는 360/720/1080p 품질 막대를 누르면 바로 접수되기를 원한다. 그래서 한 번의 클릭으로 요청할 수 있다.
-13. 처음 기능을 사용하는 사용자로서, 나는 Popup 설정 화면의 썸네일 버튼 스위치로 YouTube 권한을 한 번 허용하고, 원하면 같은 스위치로 다시 해제하고 싶다. 그래서 지원 페이지에서 썸네일 버튼을 쓸지 스스로 정할 수 있다.
+13. 처음 기능을 사용하는 사용자로서, 나는 Popup 설정 화면의 썸네일 버튼 스위치로 YouTube 권한을 한 번 허용하며 썸네일 버튼을 켜고, 원하면 같은 스위치로 다시 끌 수 있기를 원한다. 끈 뒤에도 YouTube 권한은 남아 다른 기능(Popup 검색)이 계속 쓸 수 있다. 그래서 지원 페이지에서 썸네일 버튼을 쓸지 스스로 정할 수 있다.
 14. 썸네일에서 추출한 사용자로서, 나는 그 썸네일 위에 대기·처리 링, 완료 체크, 실패 다시 시도 배지가 남기를 원한다. 그래서 페이지를 떠나지 않고 그 영상이 어떻게 됐는지 알 수 있다.
 15. 진행을 확인하는 사용자로서, 나는 처리 중에 숫자 없는 회전 링을 보고 싶다. 그래서 실제가 아닌 진행률에 속지 않는다.
 16. 최근 요청을 확인하는 사용자로서, 나는 상태 배지를 단 썸네일 줄과 펼친 목록에서 다시 다운로드·다시 시도·다시 요청을 하고 싶다. 그래서 같은 조건을 다시 입력하지 않는다.
@@ -45,7 +45,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - 오디오 비트레이트(`128/192/320 kbps`)와 비디오 해상도(`360/720/1080p`)는 Popup에서도 YouTube 썸네일 Overlay와 동일한 고정 선택지 중에서만 고를 수 있다. 임의의 숫자를 직접 입력할 수 없다.
 - 입력한 원본 URL은 기본적으로 Chrome storage에 저장하지 않는다.
 - 확장 아이콘 클릭으로 부여되는 `activeTab`으로 Popup을 열 때 활성 탭 URL·제목을 한 번 읽는다. manifest 권한은 늘리지 않는다.
-- 썸네일 기능은 Popup 설정 화면의 썸네일 버튼 스위치를 켤 때 `https://www.youtube.com/*` optional Host Permission을 요청하고, 스위치를 끄면 그 권한을 해제해 이후 자동 주입을 멈춘다. 이미 열린 탭의 버튼은 다음 이동이나 새로고침 때 사라진다. 거부해도 Popup 흐름은 유지한다.
+- 썸네일 버튼을 켰는지는 `https://www.youtube.com/*` optional Host Permission과 별도의 설정값(`chrome.storage.local`의 `youtubeOverlayEnabled`)으로 저장한다. Overlay는 설정이 켜져 있고 권한도 있을 때만 주입한다. Popup 설정 화면의 썸네일 버튼 스위치를 켤 때 권한이 없으면 요청하고, 스위치를 끄면 설정만 끄고 권한은 해제하지 않아 이후 자동 주입이 멈춘다. 권한은 Chrome의 확장 프로그램 설정에서 취소하며, 밖에서 취소되면 썸네일 버튼은 꺼진 것으로 보인다. 설정값이 없는 기존 설치는 현재 권한 보유 여부를 첫 설정값으로 저장해 업데이트 뒤에도 켠 상태를 유지한다. 이미 열린 탭의 버튼은 다음 이동이나 새로고침 때 사라진다. 거부해도 Popup 흐름은 유지한다.
 - 테마 선호, 썸네일 버튼 스위치, 정책 안내, 완료 파일 보관 기간 안내는 Popup 내부 설정 화면에 둔다. 헤더 격자 아이콘의 표시(빨간 점·초록 체크 배지·crimson 느낌표 배지)가 썸네일 버튼 상태(아직 켜지 않음·켜짐·거부)를 보여 준다.
 - 썸네일 Overlay는 홈, 검색 결과, 구독 피드, 시청 페이지 추천 영역, 채널 홈·동영상 탭·채널 안 검색의 표준 영상 카드만 대상으로 하고 Shorts와 재생목록 카드는 제외한다.
 - MP3 품질은 `128/192/320 kbps`, MP4 품질은 `360/720/1080p`이며 숫자 선택 즉시 Background가 job 생성 요청을 만든다. Popup·Overlay message 경계에서도 mode별 조합을 재검증한다.
@@ -114,6 +114,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 | Popup은 항상 새 요청 form 아래에 최근 요청 목록을 함께 보여 준다. | `.scratch/chrome-extension-job-based-downloads/spec.md` "팝업 레이아웃" | 첫 화면에는 최근 요청 썸네일 줄(최신 3건)만 두고, 목록은 Popup 안의 `recent` 화면으로 펼친다. | `.scratch/chrome-extension-visual-minimal-ui/spec.md` |
 | 완료 job은 자동 다운로드만 하고 목록에 다운로드 버튼을 두지 않는다. | `.scratch/chrome-extension-job-based-downloads/spec.md` "자동 다운로드" | 자동 다운로드는 유지하고, 보관 기간 안의 완료 항목에 다시 다운로드를 더했다. | `.scratch/chrome-extension-visual-minimal-ui/spec.md` |
 | Popup 파일명은 다른 옵션과 함께 저장한다. | 이 문서의 이전 판 | 파일명은 영상별 값이라 저장하지 않고, 원본이 바뀌면 비운다. | `.scratch/chrome-extension-visual-minimal-ui/spec.md` |
-| 썸네일 버튼 권한은 켜기만 있다. | 이 문서의 이전 판 | 설정 화면 스위치로 권한을 해제할 수 있다. | `.scratch/chrome-extension-visual-minimal-ui/spec.md` |
+| 썸네일 버튼 권한은 켜기만 있다. | 이 문서의 이전 판 | 설정 화면 스위치로 썸네일 버튼을 끌 수 있다. | `.scratch/chrome-extension-visual-minimal-ui/spec.md` |
+| 썸네일 버튼을 끄면 YouTube 권한을 해제한다. | `.scratch/chrome-extension-visual-minimal-ui/spec.md` | 썸네일 버튼 설정은 권한과 따로 저장하고, 끄면 설정만 끈다. 권한은 Popup 검색이 함께 쓰므로 남긴다. | `.scratch/extension-popup-search/spec.md` |
 
 job 기반 다운로드 전환 스펙의 나머지 결정(Background 단일 추적, 다중 job, 5건 보관 정책, 알림 재시도, 서버에 파일명 미전송)은 그대로 유효하다.

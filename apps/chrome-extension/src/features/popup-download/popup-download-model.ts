@@ -135,7 +135,7 @@ export type PopupDownloadModel = {
   initialize(): Promise<void>;
   /** YouTube 썸네일 Overlay를 활성화한다. 거부·오류 뒤의 권한 다시 요청도 같은 동작이다. */
   activateYoutubeOverlay(): Promise<void>;
-  /** YouTube 선택 Host Permission을 해제해 이후 썸네일 버튼 자동 주입을 멈춘다. */
+  /** 썸네일 버튼 설정을 꺼 이후 자동 주입을 멈춘다. YouTube 선택 Host Permission은 해제하지 않는다. */
   deactivateYoutubeOverlay(): Promise<void>;
   /** Popup 안의 화면을 바꾼다. */
   openView(view: PopupView): void;

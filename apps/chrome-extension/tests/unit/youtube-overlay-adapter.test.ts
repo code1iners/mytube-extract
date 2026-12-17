@@ -3,6 +3,7 @@ import {
   YOUTUBE_HOST_PERMISSION,
   createYoutubeOverlayAdapter,
 } from '../../src/adapters/chrome/youtube-overlay';
+import { YOUTUBE_OVERLAY_SETTING_STORAGE_KEY } from '../../src/adapters/chrome/youtube-overlay-setting';
 
 describe('YouTube overlay adapter', () => {
   it('reads whether the optional YouTube host permission is granted', async () => {
@@ -69,6 +70,7 @@ describe('YouTube overlay adapter', () => {
     /** 테스트용 Chrome API. */
     const chromeApi = createChromeApi({
       lastError: { message: 'blocked' },
+      lastErrorDuring: 'request',
       permissionGranted: false,
       permissionRequestGranted: true,
     });
@@ -95,35 +97,126 @@ describe('YouTube overlay adapter', () => {
     );
   });
 
-  it('removes the optional YouTube host permission when the user turns the thumbnail button off', async () => {
+  it('turns the thumbnail button off without removing the YouTube host permission', async () => {
     /** 테스트용 Chrome API. */
     const chromeApi = createChromeApi({
       permissionGranted: true,
+      storedSetting: true,
     });
     /** YouTube overlay adapter. */
     const adapter = createYoutubeOverlayAdapter(chromeApi);
 
-    await expect(adapter.disable()).resolves.toBe(true);
-    expect(chromeApi.permissions.remove).toHaveBeenCalledWith({
-      origins: [YOUTUBE_HOST_PERMISSION],
-    }, expect.any(Function));
+    await adapter.disable();
+
+    expect(chromeApi.permissions.remove).not.toHaveBeenCalled();
+    await expect(adapter.isEnabled()).resolves.toBe(false);
+    expect(await chromeApi.__readPermission()).toBe(true);
+    expect(chromeApi.__readSetting()).toBe(false);
+  });
+
+  it('keeps the thumbnail button off while the permission is granted and the setting is off', async () => {
+    /** 테스트용 Chrome API. */
+    const chromeApi = createChromeApi({ permissionGranted: true, storedSetting: false });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
     await expect(adapter.isEnabled()).resolves.toBe(false);
   });
 
-  it('reports that the permission stayed when Chrome does not remove it', async () => {
+  it('turns the thumbnail button on only when both the setting and the permission are present', async () => {
     /** 테스트용 Chrome API. */
-    const chromeApi = createChromeApi({
-      permissionGranted: true,
-      permissionRemoved: false,
-    });
+    const chromeApi = createChromeApi({ permissionGranted: true, storedSetting: true });
     /** YouTube overlay adapter. */
     const adapter = createYoutubeOverlayAdapter(chromeApi);
 
-    await expect(adapter.disable()).resolves.toBe(false);
     await expect(adapter.isEnabled()).resolves.toBe(true);
   });
 
-  it('rejects disable when chrome.runtime.lastError is set on the permission removal', async () => {
+  it('keeps the thumbnail button on after an update for an install that already holds the permission', async () => {
+    /** 설정값이 없는 기존 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: true });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await expect(adapter.isEnabled()).resolves.toBe(true);
+    expect(chromeApi.__readSetting()).toBe(true);
+  });
+
+  it('stores off as the first setting for an install without the permission', async () => {
+    /** 설정값도 권한도 없는 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: false });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await expect(adapter.isEnabled()).resolves.toBe(false);
+    expect(chromeApi.__readSetting()).toBe(false);
+  });
+
+  it('does not turn the thumbnail button on when only the permission is requested, as the popup search will do', async () => {
+    /** 설정값이 없고 권한도 없는 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: false, permissionRequestGranted: true });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await expect(adapter.requestPermission()).resolves.toBe(true);
+
+    expect(chromeApi.runtime.sendMessage).not.toHaveBeenCalled();
+    await expect(adapter.isEnabled()).resolves.toBe(false);
+    expect(chromeApi.__readSetting()).toBe(false);
+  });
+
+  it('finishes the setting migration before it asks for the permission', async () => {
+    /** 권한을 이미 가진 기존 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: true });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await adapter.requestPermission();
+
+    // 이관이 요청보다 앞섰으므로 권한 보유 상태가 첫 설정값으로 남는다.
+    expect(chromeApi.__readSetting()).toBe(true);
+    expect(chromeApi.__storageWriteOrder()).toBeLessThan(chromeApi.__permissionRequestOrder());
+  });
+
+  it('shows the thumbnail button off after the permission is revoked outside the popup and does not revive it on a later grant', async () => {
+    /** 켜 둔 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: true, storedSetting: true });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    chromeApi.__revokePermissionOutside();
+
+    await expect(adapter.isEnabled()).resolves.toBe(false);
+
+    // 검색 권한만 다시 허용해도 썸네일 버튼은 켜지지 않는다.
+    await adapter.requestPermission();
+    await expect(adapter.isEnabled()).resolves.toBe(false);
+  });
+
+  it('turns the setting on once the permission is granted from the thumbnail switch', async () => {
+    /** 권한이 없는 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: false, permissionRequestGranted: true });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await adapter.requestAndEnable();
+
+    expect(chromeApi.__readSetting()).toBe(true);
+    await expect(adapter.isEnabled()).resolves.toBe(true);
+  });
+
+  it('leaves the setting off when the user denies the permission request', async () => {
+    /** 권한이 없는 설치. */
+    const chromeApi = createChromeApi({ permissionGranted: false, permissionRequestGranted: false });
+    /** YouTube overlay adapter. */
+    const adapter = createYoutubeOverlayAdapter(chromeApi);
+
+    await adapter.requestAndEnable();
+
+    expect(chromeApi.__readSetting()).toBe(false);
+  });
+
+  it('rejects disable when chrome.runtime.lastError is set on saving the setting', async () => {
     /** 테스트용 Chrome API. */
     const chromeApi = createChromeApi({
       lastError: { message: 'blocked' },
@@ -138,28 +231,35 @@ describe('YouTube overlay adapter', () => {
   });
 });
 
-/** 테스트용 Chrome API를 만든다. */
+/** 테스트용 Chrome API를 만든다. 권한과 썸네일 버튼 설정 저장소를 메모리로 흉내 낸다. */
 function createChromeApi({
   lastError = null,
+  lastErrorDuring = 'all',
   permissionGranted,
   permissionRequestGranted = permissionGranted,
-  permissionRemoved = true,
   sendMessageResponse = { ok: true },
+  storedSetting,
 }: {
   /** chrome.runtime.lastError 값. */
   lastError?: { message: string } | null;
+  /** lastError를 보일 호출. `all`이면 모든 호출에서 보이고, `request`면 권한 요청 callback에서만 보인다. */
+  lastErrorDuring?: 'all' | 'request';
   /** 현재 권한 상태. */
   permissionGranted: boolean;
   /** 권한 요청 결과. */
   permissionRequestGranted?: boolean;
-  /** 권한 해제 결과. */
-  permissionRemoved?: boolean;
   /** content script activation 응답. */
   sendMessageResponse?: { message?: string; ok: boolean };
+  /** 처음 저장된 썸네일 버튼 설정. 없으면 설정값이 없는 설치다. */
+  storedSetting?: boolean;
 }) {
   /** Chrome runtime lastError 값. */
+  /** 지금 callback을 부르는 중인 Chrome 호출. */
+  let activeCall: 'request' | 'other' = 'other';
   const runtime = {
-    lastError,
+    get lastError() {
+      return lastErrorDuring === 'all' || activeCall === lastErrorDuring ? lastError : null;
+    },
     sendMessage: vi.fn(
       (
         _message: unknown,
@@ -168,11 +268,31 @@ function createChromeApi({
     ),
   };
 
-  /** 해제 뒤 contains가 바뀐 권한 상태를 돌려주도록 현재 권한을 들고 있는다. */
+  /** 현재 권한 상태. */
   let granted = permissionGranted;
+  /** 저장된 썸네일 버튼 설정. */
+  let setting = storedSetting;
+  /** 저장·권한 요청 호출 순서를 비교하기 위한 카운터. */
+  let sequence = 0;
+  /** 마지막 설정 저장 순번. */
+  let lastStorageWriteOrder = -1;
+  /** 마지막 권한 요청 순번. */
+  let lastPermissionRequestOrder = -1;
 
   return {
     runtime,
+    storage: {
+      local: {
+        get: vi.fn((_keys: unknown, callback: (items: Record<string, unknown>) => void) =>
+          callback(setting === undefined ? {} : { [YOUTUBE_OVERLAY_SETTING_STORAGE_KEY]: setting }),
+        ),
+        set: vi.fn((items: Record<string, unknown>, callback: () => void) => {
+          setting = items[YOUTUBE_OVERLAY_SETTING_STORAGE_KEY] as boolean;
+          lastStorageWriteOrder = sequence++;
+          callback();
+        }),
+      },
+    },
     permissions: {
       contains: vi.fn(
         (
@@ -180,24 +300,37 @@ function createChromeApi({
           callback: (result: boolean) => void,
         ) => callback(granted),
       ),
-      remove: vi.fn(
-        (
-          _permissions: chrome.permissions.Permissions,
-          callback: (removed: boolean) => void,
-        ) => {
-          if (permissionRemoved) {
-            granted = false;
-          }
-
-          callback(permissionRemoved);
-        },
-      ),
+      remove: vi.fn(),
       request: vi.fn(
         (
           _permissions: chrome.permissions.Permissions,
           callback: (granted: boolean) => void,
-        ) => callback(permissionRequestGranted),
+        ) => {
+          lastPermissionRequestOrder = sequence++;
+          granted = granted || permissionRequestGranted;
+          activeCall = 'request';
+          callback(permissionRequestGranted);
+          activeCall = 'other';
+        },
       ),
     },
-  } as unknown as typeof chrome;
+    __permissionRequestOrder: () => lastPermissionRequestOrder,
+    __readPermission: () => Promise.resolve(granted),
+    __readSetting: () => setting,
+    __revokePermissionOutside: () => {
+      granted = false;
+    },
+    __storageWriteOrder: () => lastStorageWriteOrder,
+  } as unknown as typeof chrome & {
+    /** 마지막 권한 요청 순번. */
+    __permissionRequestOrder(): number;
+    /** 현재 권한 상태. */
+    __readPermission(): Promise<boolean>;
+    /** 저장된 설정. */
+    __readSetting(): boolean | undefined;
+    /** Chrome 확장 프로그램 설정에서 권한을 취소한 것처럼 만든다. */
+    __revokePermissionOutside(): void;
+    /** 마지막 설정 저장 순번. */
+    __storageWriteOrder(): number;
+  };
 }
