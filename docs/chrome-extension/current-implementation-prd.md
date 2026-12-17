@@ -47,11 +47,12 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - 확장 아이콘 클릭으로 부여되는 `activeTab`으로 Popup을 열 때 활성 탭 URL·제목을 한 번 읽는다. manifest 권한은 늘리지 않는다.
 - 썸네일 버튼을 켰는지는 `https://www.youtube.com/*` optional Host Permission과 별도의 설정값(`chrome.storage.local`의 `youtubeOverlayEnabled`)으로 저장한다. Overlay는 설정이 켜져 있고 권한도 있을 때만 주입한다. Popup 설정 화면의 썸네일 버튼 스위치를 켤 때 권한이 없으면 요청하고, 스위치를 끄면 설정만 끄고 권한은 해제하지 않아 이후 자동 주입이 멈춘다. 권한은 Chrome의 확장 프로그램 설정에서 취소하며, 밖에서 취소되면 썸네일 버튼은 꺼진 것으로 보인다. 설정값이 없는 기존 설치는 현재 권한 보유 여부를 첫 설정값으로 저장해 업데이트 뒤에도 켠 상태를 유지한다. 이미 열린 탭의 버튼은 다음 이동이나 새로고침 때 사라진다. 거부해도 Popup 흐름은 유지한다.
 - 테마 선호, 썸네일 버튼 스위치, 정책 안내, 완료 파일 보관 기간 안내는 Popup 내부 설정 화면에 둔다. 헤더 격자 아이콘의 표시(빨간 점·초록 체크 배지·crimson 느낌표 배지)가 썸네일 버튼 상태(아직 켜지 않음·켜짐·거부)를 보여 준다.
+- Popup 검색은 확장이 YouTube 검색 결과 페이지를 쿠키 없이 직접 요청해 읽는다(`docs/adr/0003-extension-reads-youtube-search-results-page.md`). 처음 검색할 때 이유를 안내한 뒤 `https://www.youtube.com/*` optional Host Permission을 요청하며, manifest 권한은 늘리지 않는다.
 - 썸네일 Overlay는 홈, 검색 결과, 구독 피드, 시청 페이지 추천 영역, 채널 홈·동영상 탭·채널 안 검색의 표준 영상 카드만 대상으로 하고 Shorts와 재생목록 카드는 제외한다.
 - MP3 품질은 `128/192/320 kbps`, MP4 품질은 `360/720/1080p`이며 숫자 선택 즉시 Background가 job 생성 요청을 만든다. Popup·Overlay message 경계에서도 mode별 조합을 재검증한다.
 - 썸네일 제목은 Background에서 안전한 `filename`으로 정리해 전달한다. 접수·실패는 미니 썸네일·상태 아이콘·형식·품질의 페이지 전역 Toast로 알리고, 실패 Toast와 실패 카드 배지에서 같은 조건으로 다시 요청할 수 있다.
 - Overlay는 새 background→content 메시지 없이 저장된 최근 요청 목록의 storage 변경을 구독해, 카드 영상 ID와 job 영상 ID가 같은 카드 위에 대기·처리·완료·실패 상태를 그린다. 그래서 최근 5건 보관 목록에 있는 job만 Overlay에 표시된다.
-- 진행률은 숫자로 표시하지 않는다. API `progress`는 상태 기반 값이라 실제 진행률이 아니므로 Popup 무대와 Overlay 모두 숫자 없는 회전 링을 쓴다. 영상 길이도 표시하지 않는다.
+- 진행률은 숫자로 표시하지 않는다. API `progress`는 상태 기반 값이라 실제 진행률이 아니므로 Popup 무대와 Overlay 모두 숫자 없는 회전 링을 쓴다. 영상 길이는 검색 결과라는 근거가 있는 Popup 검색에서만 표시한다.
 - Background job manager는 여러 job을 독립적으로 추적하고 active record를 영속화한다. service worker 재시작 후 진행 중 job을 즉시 다시 조회하며, 완료·실패 알림과 실패 알림 재시도를 제공한다.
 - 최근 job 목록은 보이는 요청과 실패한 요청을 따로 세어 각각 최대 5건을 유지한다. 6번째 job이 추가되면 그 묶음에서 가장 오래된 완료·실패 job부터 제거하고, 대기·처리 중 job은 상한을 넘어도 유지한다. 실패한 요청은 Popup에 보이지 않고 Overlay만 표시한다.
 - `다시 시도`는 서버 연결·업로드·추출 실패와 알 수 없는 실패에서만 무대와 Chrome 알림에 보인다. 파일이 너무 큼·로그인 필요·선택한 품질 없음·잘못된 주소는 이유만 알리고, 무대에서는 형식이나 품질을 바꿔야 다시 요청할 수 있다.
@@ -91,7 +92,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - API 서버 인증, 사용자 계정, 권한 관리
 - 백분율 다운로드 진행률 조회와 표시
 - 진행 중인 요청 취소
-- 영상 길이 표시
+- Popup 검색 결과 밖의 영상 길이 표시
 - 전체 다운로드 이력 저장
 - Chrome Web Store 배포 자동화
 - 고정 extension ID 기반 CORS 허용

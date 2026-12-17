@@ -1,11 +1,13 @@
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import { type DownloadMode, type FileExtension, DOWNLOAD_MODE_LABELS } from '../domain/download-options/download-options';
-import { getQualityOptions, getQualityUnit } from '../domain/download-options/quality-options';
-import { type PopupView, type StagePhase, type StageSource, hasStageVideo, isStagePhaseBusy, isStagePhaseProblem } from '../domain/popup-state/popup-state';
+import { type FileExtension, DOWNLOAD_MODE_LABELS } from '../domain/download-options/download-options';
+import { getQualityUnit } from '../domain/download-options/quality-options';
+import { type PopupView, type StagePhase, type StageSource, OPTIONS_SAVE_FAILED_STATUS, hasStageVideo, isStagePhaseBusy, isStagePhaseProblem } from '../domain/popup-state/popup-state';
 import { type RecentRequestAction, type RecentRequestState, RECENT_REQUEST_STRIP_LIMIT } from '../domain/recent-request/recent-request';
 import { type PopupDownloadModel, type PopupDownloadSnapshot, type PopupRecentRequest, type RecentActionResult, type YoutubeOverlaySnapshot, type YoutubeOverlayStatus, createChromePopupDownloadModel } from '../features/popup-download/popup-download-model';
 import { type ThemePreference, getThemePreference, setThemePreference } from '../shared/theme-preference';
+import { ModeToggle, QualityBars, VideoThumbnail } from './popup-controls';
 import { type PopupIconName, PopupIcon } from './popup-icons';
+import { PopupSearchView } from './popup-search-view';
 
 /** 추출 버튼에 표시할 아이콘과 접근 가능한 이름. */
 type ExtractButtonView = {
@@ -16,12 +18,6 @@ type ExtractButtonView = {
   /** 서버 확인처럼 기다리는 중인지 여부. */
   busy: boolean;
 };
-
-/** 형식 버튼 정의. */
-const MODE_OPTIONS: ReadonlyArray<{ /** 다운로드 형식. */ mode: DownloadMode; /** 형식 아이콘. */ icon: PopupIconName; /** 접근 가능한 이름. */ label: string }> = [
-  { icon: 'audio', label: DOWNLOAD_MODE_LABELS.audio, mode: 'audio' },
-  { icon: 'video', label: DOWNLOAD_MODE_LABELS.video, mode: 'video' },
-];
 
 /** 최근 요청 상태별 배지·상태 아이콘. 상태는 색만으로 구분하지 않도록 상태마다 다른 아이콘을 쓴다. */
 const RECENT_STATE_ICONS: Record<RecentRequestState, PopupIconName> = {
@@ -62,7 +58,7 @@ const OVERLAY_DOT_ICONS: Record<YoutubeOverlaySnapshot['indicator'], PopupIconNa
 };
 
 /** 화면을 바꾼 뒤 무대로 돌아올 때 포커스를 돌려줄 버튼. */
-type ReturnFocusTarget = 'more' | 'overlay' | 'settings';
+type ReturnFocusTarget = 'more' | 'overlay' | 'search' | 'settings';
 
 /** 썸네일 버튼 행 이름 element ID. 스위치가 aria-labelledby로 가리킨다. */
 const OVERLAY_SWITCH_LABEL_ID = 'overlay-switch-label';
@@ -88,6 +84,10 @@ export function PopupApp() {
   const overlayButtonRef = useRef<HTMLButtonElement | null>(null);
   /** 헤더 설정 아이콘. 이 버튼으로 연 설정에서 돌아오면 포커스를 돌려준다. */
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  /** 헤더 돋보기. 검색 화면에서 돌아오면 포커스를 돌려준다. */
+  const searchButtonRef = useRef<HTMLButtonElement | null>(null);
+  /** 검색 화면의 검색칸. 화면을 열면 바로 입력할 수 있게 포커스를 옮긴다. */
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   /** 무대로 돌아올 때 포커스를 돌려줄 버튼. 화면을 연 버튼이다. */
   const returnFocusRef = useRef<ReturnFocusTarget>('more');
 
@@ -106,6 +106,9 @@ export function PopupApp() {
   const controlsLocked = isStagePhaseBusy(snapshot.stagePhase);
   /** 진행 단계 live region 문장(서버 확인 중·대기 중·처리 중·다운로드를 시작했어요). 실패 문장은 오류 줄의 alert가 전한다. */
   const stageAnnouncement = controlsLocked || snapshot.stagePhase === 'done' ? snapshot.status.message : '';
+
+  /** 현재 형식에서 고른 품질. */
+  const quality = snapshot.options.mode === 'audio' ? snapshot.options.bitrate : snapshot.options.resolution;
 
   // Functions.
 
@@ -170,13 +173,18 @@ export function PopupApp() {
 
     pendingFocusRef.current = null;
 
+    if (snapshot.view === 'search') {
+      searchInputRef.current?.focus();
+      return;
+    }
+
     if (snapshot.view !== 'main') {
       backButtonRef.current?.focus();
       return;
     }
 
     /** 화면을 연 버튼별 ref. */
-    const returnTargets: Record<ReturnFocusTarget, RefObject<HTMLButtonElement | null>> = { more: moreButtonRef, overlay: overlayButtonRef, settings: settingsButtonRef };
+    const returnTargets: Record<ReturnFocusTarget, RefObject<HTMLButtonElement | null>> = { more: moreButtonRef, overlay: overlayButtonRef, search: searchButtonRef, settings: settingsButtonRef };
 
     returnTargets[returnFocusRef.current].current?.focus();
   }, [snapshot.view]);
@@ -253,8 +261,12 @@ export function PopupApp() {
     </main>;
   }
 
+  if (snapshot.view === 'search') {
+    return <PopupSearchView inputRef={searchInputRef} mode={snapshot.options.mode} quality={quality} saveProblem={snapshot.optionsSaveFailed ? OPTIONS_SAVE_FAILED_STATUS.message : ''} search={snapshot.search} onAllowAccess={() => void getPopupModel().allowSearchAccess()} onBack={() => handleOpenView('main')} onModeChange={handleModeChange} onQualityChange={handleQualityChange} onSubmit={(query) => void getPopupModel().submitSearch(query)} />;
+  }
+
   return <main className="popup-shell" data-view="main" data-phase={snapshot.stagePhase} data-stage={stageSource.kind} data-status={snapshot.status.kind}>
-    <PopupHeader overlayButtonRef={overlayButtonRef} settingsButtonRef={settingsButtonRef} youtubeOverlay={snapshot.youtubeOverlay} onOpenSettings={(opener) => handleOpenView('settings', opener)} />
+    <PopupHeader overlayButtonRef={overlayButtonRef} searchButtonRef={searchButtonRef} settingsButtonRef={settingsButtonRef} youtubeOverlay={snapshot.youtubeOverlay} onOpenSearch={() => handleOpenView('search', 'search')} onOpenSettings={(opener) => handleOpenView('settings', opener)} />
     <form className="stage-form" onSubmit={handleSubmit}>
       {hasStageVideo(stageSource)
         ? <StageThumbnail key={stageSource.thumbnailUrl} phase={snapshot.stagePhase} thumbnailUrl={stageSource.thumbnailUrl} />
@@ -265,7 +277,7 @@ export function PopupApp() {
       <StageProblemLine snapshot={snapshot} />
       <div className="stage-controls">
         <ModeToggle disabled={controlsLocked} mode={snapshot.options.mode} onChange={handleModeChange} />
-        <QualityBars disabled={controlsLocked} mode={snapshot.options.mode} value={snapshot.options.mode === 'audio' ? snapshot.options.bitrate : snapshot.options.resolution} onChange={handleQualityChange} />
+        <QualityBars disabled={controlsLocked} mode={snapshot.options.mode} value={quality} onChange={handleQualityChange} />
       </div>
       <button aria-label={extractButton.label} className={extractButton.busy ? 'extract-button is-busy' : 'extract-button'} disabled={!snapshot.canDownload} type="submit">
         <PopupIcon className={extractButton.busy ? 'is-spinning' : undefined} name={extractButton.icon} />
@@ -276,13 +288,14 @@ export function PopupApp() {
   </main>;
 }
 
-/** 로고와 썸네일 버튼·설정 아이콘을 둔 헤더. 격자 아이콘의 점이 썸네일 버튼 권한 상태를 보여주고, 두 아이콘 모두 설정 화면을 연다. */
-function PopupHeader(props: { /** 썸네일 버튼 권한 상태. */ youtubeOverlay: YoutubeOverlaySnapshot; /** 격자 아이콘 ref. */ overlayButtonRef: RefObject<HTMLButtonElement | null>; /** 설정 아이콘 ref. */ settingsButtonRef: RefObject<HTMLButtonElement | null>; /** 설정 화면 열기. 누른 버튼을 함께 넘긴다. */ onOpenSettings: (opener: ReturnFocusTarget) => void }) {
+/** 로고와 검색·썸네일 버튼·설정 아이콘을 둔 헤더. 돋보기는 검색 화면을 연다. 격자 아이콘의 점이 썸네일 버튼 권한 상태를 보여주고, 격자와 설정 아이콘은 설정 화면을 연다. */
+function PopupHeader(props: { /** 썸네일 버튼 권한 상태. */ youtubeOverlay: YoutubeOverlaySnapshot; /** 돋보기 ref. */ searchButtonRef: RefObject<HTMLButtonElement | null>; /** 격자 아이콘 ref. */ overlayButtonRef: RefObject<HTMLButtonElement | null>; /** 설정 아이콘 ref. */ settingsButtonRef: RefObject<HTMLButtonElement | null>; /** 검색 화면 열기. */ onOpenSearch: () => void; /** 설정 화면 열기. 누른 버튼을 함께 넘긴다. */ onOpenSettings: (opener: ReturnFocusTarget) => void }) {
   /** 권한 표시 안에 넣을 아이콘. 꺼짐이면 null이다. */
   const dotIcon = OVERLAY_DOT_ICONS[props.youtubeOverlay.indicator];
 
   return <header className="popup-header">
     <span aria-label="MyTube Extract" className="popup-logo" role="img"><PopupIcon name="down" /></span>
+    <button ref={props.searchButtonRef} aria-label="YouTube 검색" className="icon-button" type="button" onClick={props.onOpenSearch}><PopupIcon name="search" /></button>
     <button ref={props.overlayButtonRef} aria-label={OVERLAY_BUTTON_LABELS[props.youtubeOverlay.status]} className="icon-button" data-overlay={props.youtubeOverlay.indicator} type="button" onClick={() => props.onOpenSettings('overlay')}>
       <PopupIcon name="grid" />
       <span aria-hidden="true" className={`overlay-dot overlay-dot--${props.youtubeOverlay.indicator}`}>
@@ -458,34 +471,6 @@ function StageLine(props: { /** 무대 원본. */ stageSource: StageSource; /** 
   return <p aria-hidden="true" className="stage-line" />;
 }
 
-/** 오디오·비디오 형식 아이콘 두 칸. */
-function ModeToggle(props: { /** 진행 중 잠금 여부. */ disabled: boolean; /** 선택 형식. */ mode: DownloadMode; /** 형식 변경. */ onChange: (event: ChangeEvent<HTMLInputElement>) => void }) {
-  return <div aria-label="형식" className="mode-toggle" role="radiogroup">
-    {MODE_OPTIONS.map((option) => <label key={option.mode} className="mode-toggle__option">
-      <input aria-label={option.label} checked={props.mode === option.mode} disabled={props.disabled} className="visually-hidden-input" name="mode" type="radio" value={option.mode} onChange={props.onChange} />
-      <PopupIcon name={option.icon} />
-    </label>)}
-  </div>;
-}
-
-/** 높이가 다른 품질 막대 세 개. 선택한 값 이하의 막대를 채운다. */
-function QualityBars(props: { /** 진행 중 잠금 여부. */ disabled: boolean; /** 현재 형식. */ mode: DownloadMode; /** 선택 품질 값. */ value: string; /** 품질 변경. */ onChange: (event: ChangeEvent<HTMLInputElement>) => void }) {
-  /** 현재 형식의 고정 품질 선택지. */
-  const options = getQualityOptions(props.mode);
-  /** 선택 품질의 순서. */
-  const selectedIndex = options.findIndex((option) => String(option) === props.value);
-  /** 접근 가능한 이름에 붙일 단위. */
-  const unit = getQualityUnit(props.mode);
-
-  return <div aria-label="품질" className="quality-bars" role="radiogroup">
-    {options.map((option, index) => <label key={option} className={index <= selectedIndex ? 'quality-bars__option is-filled' : 'quality-bars__option'}>
-      <input aria-label={`${option}${unit}`} checked={index === selectedIndex} disabled={props.disabled} className="visually-hidden-input" name="quality" type="radio" value={String(option)} onChange={props.onChange} />
-      <i aria-hidden="true" className="quality-bars__bar" />
-      <span aria-hidden="true" className="quality-bars__value">{option}</span>
-    </label>)}
-  </div>;
-}
-
 /** recent·settings 화면 위쪽의 뒤로 버튼과 화면 제목. */
 function ViewBar(props: { /** 뒤로 버튼 ref. 화면을 열면 포커스를 받는다. */ backButtonRef: RefObject<HTMLButtonElement | null>; /** 화면 제목. */ title: string; /** 무대로 돌아가기. */ onBack: () => void }) {
   return <header className="popup-header">
@@ -560,25 +545,13 @@ function RecentRequestStrip(props: { /** 최신순 최근 요청. */ requests: P
     <ul className="recent-strip__list">
       {props.requests.slice(0, RECENT_REQUEST_STRIP_LIMIT).map((request) => <li key={request.jobId} className="recent-strip__item">
         <button aria-label={`${request.title}, ${request.stateLabel}`} className="recent-strip__thumb" data-state={request.state} type="button" onClick={props.onOpen}>
-          <RecentThumbnail request={request} />
+          <VideoThumbnail fallbackIcon={request.mode} thumbnailUrl={request.thumbnailUrl} />
           <span aria-hidden="true" className={`recent-badge recent-badge--${request.state}`}><PopupIcon className={request.state === 'processing' ? 'is-spinning' : undefined} name={RECENT_STATE_ICONS[request.state]} /></span>
         </button>
       </li>)}
     </ul>
     <button ref={props.moreButtonRef} aria-label="최근 요청 모두 보기" className="recent-strip__more" type="button" onClick={props.onOpen}><PopupIcon name="chevron" /></button>
   </nav>;
-}
-
-/** 최근 요청 썸네일. 원본 정보가 없는 예전 job이나 이미지를 불러오지 못한 경우 중립 배경과 형식 아이콘을 그린다. */
-function RecentThumbnail(props: { /** 그릴 최근 요청. */ request: PopupRecentRequest }) {
-  /** 썸네일 로드 실패 여부. */
-  const [failed, setFailed] = useState(false);
-
-  return <span className="recent-thumb" data-thumbnail={props.request.thumbnailUrl && !failed ? 'image' : 'fallback'}>
-    {props.request.thumbnailUrl && !failed
-      ? <img alt="" className="recent-thumb__image" decoding="async" src={props.request.thumbnailUrl} onError={() => setFailed(true)} />
-      : <PopupIcon name={props.request.mode} />}
-  </span>;
 }
 
 /** recent 화면의 최근 요청 목록. 비어 있으면 빈 상자 아이콘만 보여준다. */
@@ -605,7 +578,7 @@ function RecentRequestRow(props: { /** 그릴 최근 요청. */ request: PopupRe
   const qualityUnit = getQualityUnit(props.request.mode);
 
   return <li className="recent-row" data-job-id={props.request.jobId} data-state={props.request.state}>
-    <RecentThumbnail request={props.request} />
+    <VideoThumbnail fallbackIcon={props.request.mode} thumbnailUrl={props.request.thumbnailUrl} />
     <div className="recent-row__meta">
       <strong className="recent-row__title">{props.request.title}</strong>
       <span className="recent-row__option">
