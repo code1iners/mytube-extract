@@ -8,7 +8,7 @@ MyTube Extract API 서버는 URL 또는 YouTube 영상 ID를 기반으로 오디
 
 ## Solution
 
-Chrome 확장 프로그램은 WXT + React + TypeScript Popup과 MV3 Background, YouTube unlisted Overlay script로 구현되어 있다. Popup과 Overlay는 Background에 job 생성을 요청하고, Background가 상태 조회·재시작 복구·완료 파일 다운로드를 소유한다. Popup은 글자를 최소화한 A안("무대")으로 구성한다. 첫 화면은 현재 영상을 16:9 썸네일로 보여 주는 무대, 파일명을 겸하는 제목 줄, 형식 아이콘 두 칸, 품질 막대 세 개, 추출 버튼, 최근 요청 썸네일 줄이다. 진행은 무대 위 덮개와 숫자 없는 링으로 보여 주고, 최근 요청 목록과 설정은 Popup 안의 별도 화면(`recent`, `settings`)으로 연다. 권한을 허용한 사용자는 일반 YouTube 영상 카드의 썸네일에서 형식 아이콘과 품질 막대로 같은 job 흐름을 바로 시작하고, 그 카드 위에서 대기·처리·완료·실패 상태를 볼 수 있다.
+Chrome 확장 프로그램은 WXT + React + TypeScript Popup과 MV3 Background, YouTube unlisted Overlay script로 구현되어 있다. Popup과 Overlay는 Background에 job 생성을 요청하고, Background가 상태 조회·재시작 복구·완료 파일 다운로드를 소유한다. Popup은 글자를 최소화한 A안("무대")으로 구성한다. 첫 화면은 현재 영상을 16:9 썸네일로 보여 주는 무대, 파일명을 겸하는 제목 줄, 형식 아이콘 두 칸, 품질 막대 세 개, 추출 버튼, 최근 요청 썸네일 줄이다. 진행은 썸네일 바깥을 두르는 숫자 없는 진행 테두리로 보여 주고, 최근 요청 목록과 설정은 Popup 안의 별도 화면(`recent`, `settings`)으로 연다. 권한을 허용한 사용자는 일반 YouTube 영상 카드의 썸네일에서 형식 아이콘과 품질 막대로 같은 job 흐름을 바로 시작하고, 그 카드 위에서 대기·처리·완료·실패 상태를 볼 수 있다.
 
 화면 계약은 `docs/DESIGN.md`의 "Chrome popup·Overlay 최소 UI 계약"을, 결정의 원본은 `.scratch/chrome-extension-visual-minimal-ui/spec.md`를 따른다.
 
@@ -30,8 +30,8 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 12. 썸네일에서 추출하는 사용자로서, 나는 128/192/320 kbps 또는 360/720/1080p 품질 막대를 누르면 바로 접수되기를 원한다. 그래서 한 번의 클릭으로 요청할 수 있다.
 13. 처음 기능을 사용하는 사용자로서, 나는 Popup 설정 화면의 썸네일 버튼 스위치로 YouTube 권한을 한 번 허용하며 썸네일 버튼을 켜고, 원하면 같은 스위치로 다시 끌 수 있기를 원한다. 끈 뒤에도 YouTube 권한은 남아 다른 기능(Popup 검색)이 계속 쓸 수 있다. 그래서 지원 페이지에서 썸네일 버튼을 쓸지 스스로 정할 수 있다.
 14. 썸네일에서 추출한 사용자로서, 나는 그 썸네일 위에 대기·처리 링, 완료 체크, 실패 다시 시도 배지가 남기를 원한다. 그래서 페이지를 떠나지 않고 그 영상이 어떻게 됐는지 알 수 있다.
-15. 진행을 확인하는 사용자로서, 나는 처리 중에 숫자 없는 회전 링을 보고 싶다. 그래서 실제가 아닌 진행률에 속지 않는다.
-16. 최근 요청을 확인하는 사용자로서, 나는 상태 배지를 단 썸네일 줄과 펼친 목록에서 다시 다운로드·다시 요청을 하고 싶다. 실패한 요청은 이 목록에 보이지 않고, 실패 이유는 무대와 Chrome 알림으로 알린다. 그래서 같은 조건을 다시 입력하지 않는다.
+15. 진행을 확인하는 사용자로서, 나는 썸네일 테두리가 실제로 받은 만큼 차오르고 값을 모르는 동안은 짧은 선이 도는 것을 보고 싶다. 그래서 얼마나 남았는지 짐작하고 멈춘 것으로 오해하지 않는다.
+16. 최근 요청을 확인하는 사용자로서, 나는 표시 없는 썸네일 줄과 상태를 글자로 보여 주는 펼친 목록에서 다시 다운로드·다시 요청을 하고 싶다. 실패한 요청은 이 목록에 보이지 않고, 실패 이유는 무대와 Chrome 알림으로 알린다. 그래서 같은 조건을 다시 입력하지 않는다.
 
 ## Implementation Decisions
 
@@ -52,7 +52,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - MP3 품질은 `128/192/320 kbps`, MP4 품질은 `360/720/1080p`이며 숫자 선택 즉시 Background가 job 생성 요청을 만든다. Popup·Overlay message 경계에서도 mode별 조합을 재검증한다.
 - 썸네일 제목은 Background에서 안전한 `filename`으로 정리해 전달한다. 접수·실패는 미니 썸네일·상태 아이콘·형식·품질의 페이지 전역 Toast로 알리고, 실패 Toast와 실패 카드 배지에서 같은 조건으로 다시 요청할 수 있다.
 - Overlay는 새 background→content 메시지 없이 저장된 최근 요청 목록의 storage 변경을 구독해, 카드 영상 ID와 job 영상 ID가 같은 카드 위에 대기·처리·완료·실패 상태를 그린다. 그래서 최근 5건 보관 목록에 있는 job만 Overlay에 표시된다.
-- 진행률은 숫자로 표시하지 않는다. API `progress`는 상태 기반 값이라 실제 진행률이 아니므로 Popup 무대와 Overlay 모두 숫자 없는 회전 링을 쓴다. 영상 길이는 검색 결과라는 근거가 있는 Popup 검색에서만 표시한다.
+- Popup은 진행률을 숫자로 표시하지 않고 썸네일 테두리로만 보인다. 서버의 `progress`는 처리 중 실제로 받은 양이라 값이 있으면 테두리가 그만큼 차고, 모르면(`null`)·대기·마무리 중(100)에는 짧은 선이 돈다. 무대 아래 최근 요청 줄의 썸네일에는 표시가 없다. Overlay는 이전과 같이 숫자 없는 회전 링을 쓴다. 영상 길이는 검색 결과라는 근거가 있는 Popup 검색에서만 표시한다.
 - Background job manager는 여러 job을 독립적으로 추적하고 active record를 영속화한다. service worker 재시작 후 진행 중 job을 즉시 다시 조회하며, 완료·실패 알림과 실패 알림 재시도를 제공한다.
 - 최근 job 목록은 보이는 요청과 실패한 요청을 따로 세어 각각 최대 5건을 유지한다. 6번째 job이 추가되면 그 묶음에서 가장 오래된 완료·실패 job부터 제거하고, 대기·처리 중 job은 상한을 넘어도 유지한다. 실패한 요청은 Popup에 보이지 않고 Overlay만 표시한다.
 - `다시 시도`는 서버 연결·업로드·추출 실패와 알 수 없는 실패에서만 무대와 Chrome 알림에 보인다. 파일이 너무 큼·로그인 필요·선택한 품질 없음·잘못된 주소는 이유만 알리고, 무대에서는 형식이나 품질을 바꿔야 다시 요청할 수 있다.
@@ -82,7 +82,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - API base URL이 popup UI나 storage 사용자 설정으로 바뀌지 않는지 검증한다.
 - Chrome extension load unpacked 환경에서 WXT generated manifest, popup asset, script 경로가 깨지지 않는지 확인한다.
 - package test는 Chrome runtime 없이 URL 검증, job API mapping, popup 상태 전이를 검증하고, package build는 WXT build output의 manifest/popup 정적 파일 참조를 검증한다.
-- browser smoke는 built popup의 무대·붙여넣기 칸·잘못된 주소·서버 실패·접수 거부·다운로드 흐름, 파일명 편집, 진행 복원, 최근 요청 줄·목록, 설정 화면의 테마와 썸네일 버튼 권한 흐름을 확인한다.
+- browser smoke는 built popup의 무대·붙여넣기 칸·잘못된 주소·서버 실패·접수 거부·다운로드 흐름, 파일명 편집, 진행 복원과 줄어든 동작, 가짜 진행률(값 없음 → 42 → 100 → 완료)로 무대·최근 요청 화면·검색 결과의 진행 테두리(위치·시작점·값·이름·0.3초 ease-out), 최근 요청 줄·목록, 설정 화면의 테마와 썸네일 버튼 권한 흐름을 확인한다.
 - Overlay browser smoke는 Shadow Root 형식 아이콘과 품질 막대, 품질 클릭 제출, 저장된 job 변경에 따른 카드 상태 배지, 실패 배지 재시도, 전역 Toast, Shorts 제외, 무한 스크롤에 해당하는 동적 카드, 중복 주입을 확인한다. 채널 smoke는 채널 홈·동영상 탭·채널 안 검색 카드의 Overlay 부착과 제목 읽기, 재생목록 카드·지원하지 않는 채널 탭 제외, shelf 이동 뒤 상태 배지 위치를 확인한다.
 - 실제 Chrome 검증은 새 프로필에서 권한 허용 후 YouTube 홈·검색·구독·시청 추천 영역·채널 화면을 직접 열고 DOM 주입, console 오류, API 요청, 실제 다운로드를 분리해 확인한다.
 

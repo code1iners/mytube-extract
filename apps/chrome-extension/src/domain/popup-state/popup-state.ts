@@ -1,3 +1,4 @@
+import { type ProgressLabel } from '../download-job/job-progress';
 import { getYoutubeThumbnailUrl, parseYoutubeVideoId } from '../download-options/download-options';
 
 /** Popup 상태 종류. */
@@ -45,11 +46,16 @@ export const JOB_QUEUED_STATUS: PopupStatus = {
   message: '대기 중',
 };
 
-/** job 처리 중 상태. 실제 진행률이 없어 숫자를 싣지 않는다. */
-export const JOB_PROCESSING_STATUS: PopupStatus = {
-  kind: 'job-processing',
-  message: '처리 중',
-};
+/**
+ * job 처리 중 상태를 만든다. 문장은 퍼센트 없이 진행 상태 글자(`대기 중`·`받는 중`·`마무리 중`)만 싣는다.
+ * 같은 상태에서 값만 자라는 동안 문장이 같아야 live region이 상태가 바뀔 때만 읽는다.
+ */
+export function createJobProcessingStatus(label: ProgressLabel): PopupStatus {
+  return {
+    kind: 'job-processing',
+    message: label,
+  };
+}
 
 /** 다운로드 시작 상태. */
 export const DOWNLOAD_STARTED_STATUS: PopupStatus = {
@@ -121,7 +127,7 @@ export type StagePhase =
   | 'idle' // ready
   | 'checking' // checking-server 또는 submitting
   | 'queued' // job-queued
-  | 'processing' // job-processing (숫자 없음)
+  | 'processing' // job-processing (받는 중·마무리 중, 퍼센트 문장 없음)
   | 'done' // download-started, 잠시 뒤 idle로 복귀
   | 'failed' // job 실패 또는 서버가 거부한 접수
   | 'unreachable'; // 서버 연결 실패

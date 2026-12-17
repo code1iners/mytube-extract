@@ -102,6 +102,8 @@ const staticServer = await createStaticServer(extensionOutputRoot);
   /** 최근 요청 flow에서 수집한 fake API 요청. */
   const recentFakeApiRequests = await verifyRecentRequestsFlow(staticServer.origin);
   console.error('[popup-smoke] recent requests flow ok');
+  await verifyProgressBorderFlow(staticServer.origin);
+  console.error('[popup-smoke] progress border flow (stage, recent view, search results) ok');
   await verifySettingsFlow(staticServer.origin);
   console.error('[popup-smoke] settings theme and overlay permission flow ok');
   /** 붙여넣은 영상 접수 flow에서 수집한 fake API 요청. */
@@ -446,6 +448,49 @@ async function verifyZoom200Flow(origin) {
   }
 }
 
+/** 무대 썸네일 위에 진행·문제 덮개가 없고 추출 버튼 아이콘이 돌지 않는지 확인한다. 진행 중에는 덮개 대신 썸네일 테두리가 진행을 보인다. */
+async function expectNoStageVeil(page) {
+  if ((await page.locator('figure.stage [data-veil]').count()) !== 0 || (await page.locator('.stage-ring, .extract-button .is-spinning').count()) !== 0) {
+    throw new Error('Expected no veil or spinning icon on the stage while the request is in progress.');
+  }
+}
+
+/**
+ * 범위 안의 진행 테두리가 기대한 모양·값·이름을 가졌는지 확인한다. 값을 모르면 aria-valuenow가 없어야 한다.
+ * `kind`가 `none`이면 테두리가 없어야 한다.
+ */
+async function expectProgressBar(scope, { kind, name = null, value = null }) {
+  /** 범위 안의 진행 테두리. */
+  const bars = scope.getByRole('progressbar');
+
+  if (kind === 'none') {
+    await bars.first().waitFor({ state: 'detached', timeout: 10000 });
+    return;
+  }
+
+  await scope.locator(`.progress-border[data-progress="${kind}"]`).waitFor({ timeout: 10000 });
+
+  /** 테두리의 이름과 값. */
+  const actual = await bars.first().evaluate((bar) => ({
+    max: bar.getAttribute('aria-valuemax'),
+    min: bar.getAttribute('aria-valuemin'),
+    name: bar.getAttribute('aria-label'),
+    value: bar.getAttribute('aria-valuenow'),
+  }));
+
+  if (actual.min !== '0' || actual.max !== '100' || actual.value !== value || (name !== null && actual.name !== name)) {
+    throw new Error(`Unexpected progress bar for ${kind}: ${JSON.stringify(actual)} (expected value ${value}, name ${name})`);
+  }
+}
+
+/** Background가 저장한 최근 요청 목록이 바뀐 것처럼 storage에 새 job 목록을 쓴다. Popup이 storage 변경을 받아 진행 표시를 바꾼다. */
+async function publishStoredJobs(page, jobs) {
+  await page.evaluate(
+    (nextJobs) => new Promise((resolve) => globalThis.chrome.storage.local.set({ recentDownloadJobs: nextJobs }, resolve)),
+    jobs,
+  );
+}
+
 /** 화면의 모든 조작을 스크롤로 불러왔을 때 viewport 안에 들어오고 다른 요소에 가려지지 않는지 확인한다. */
 async function expectControlsReachable(page, viewName) {
   await expectNoHorizontalOverflow(page);
@@ -638,8 +683,9 @@ async function verifyDownloadFlow(origin) {
     // 파일명 확정 뒤에도 키보드만으로 추출 버튼까지 이어 간다.
     await page.getByRole('button', { name: '추출 시작' }).focus();
     await page.keyboard.press('Enter');
-    // 서버 확인 동안은 회전 링 덮개, 회색 회전 버튼, 잠긴 형식·품질을 보여준다.
-    await page.locator('figure.stage [data-veil="checking"]').waitFor({ timeout: 10000 });
+    // 서버 확인 동안은 썸네일 테두리를 도는 선, 돌지 않는 잠긴 버튼, 잠긴 형식·품질을 보여준다. 썸네일은 어두워지지 않는다.
+    await page.locator('.stage-frame .progress-border[data-progress="running"]').waitFor({ timeout: 10000 });
+    await expectNoStageVeil(page);
     // 진행 중에는 파일명을 고칠 수 없다.
     if ((await page.getByRole('button', { name: '파일명 바꾸기' }).count()) !== 0) {
       throw new Error('Expected the filename edit button to be hidden while the request is in progress.');
@@ -828,13 +874,18 @@ async function verifyRejectedRequestFlow(origin) {
   }
 }
 
-/** 다시 연 Popup이 같은 영상의 진행 단계를 복원하고, 줄어든 동작 설정에서 회전을 멈추는지 확인한다. */
+/** 다시 연 Popup이 같은 영상의 진행 단계를 최근 값부터 복원하고, 줄어든 동작 설정에서 도는 선과 채움 전환을 멈추는지 확인한다. */
 async function verifyRestoredProgressAndReducedMotion(origin) {
   /** Browser instance. */
   const browser = await chromium.launch();
+  /** 복원할 진행 상태와 기대하는 테두리·안내 문장. */
+  const cases = [
+    { announcement: '대기 중', bar: { kind: 'running', value: null }, progress: 0, status: 'queued' },
+    { announcement: '받는 중', bar: { kind: 'filled', value: '50' }, progress: 50, status: 'processing' },
+  ];
 
   try {
-    for (const status of ['queued', 'processing']) {
+    for (const { announcement, bar, progress, status } of cases) {
       for (const reducedMotion of ['no-preference', 'reduce']) {
         /** 상태를 복원할 page. */
         const page = await browser.newPage({ reducedMotion, viewport: { width: 360, height: 600 } });
@@ -852,7 +903,7 @@ async function verifyRestoredProgressAndReducedMotion(origin) {
                 errorCode: null,
                 jobId: `job-${status}`,
                 message: '진행 중입니다.',
-                progress: status === 'queued' ? 0 : 50,
+                progress,
                 quality: '192',
                 retentionDays: 7,
                 sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0',
@@ -865,25 +916,48 @@ async function verifyRestoredProgressAndReducedMotion(origin) {
         });
         await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
 
-        await page.locator(`figure.stage [data-veil="${status}"]`).waitFor({ timeout: 10000 });
-        await page.getByRole('button', { exact: true, name: status === 'queued' ? '대기 중' : '처리 중' }).waitFor({ timeout: 10000 });
-        await expectLiveText(page, status === 'queued' ? '대기 중' : '처리 중');
-        await expectDownloadButtonState(page, status === 'queued' ? '대기 중' : '처리 중', true);
+        // 다시 연 Popup은 처음부터 다시 시작한 것처럼 보이지 않고 최근 값부터 보인다.
+        await expectProgressBar(page.locator('.stage-frame'), { ...bar, name: '추출 진행률' });
+        await page.getByRole('button', { exact: true, name: announcement }).waitFor({ timeout: 10000 });
+        await expectLiveText(page, announcement);
+        await expectDownloadButtonState(page, announcement, true);
         await expectRadiosDisabled(page, true);
+        await expectNoStageVeil(page);
 
-        /** 회전 링·버튼 아이콘·덮개의 애니메이션 이름. */
-        const animations = await page.evaluate(() =>
-          ['.stage-ring', '.extract-button .is-spinning', '.stage-veil'].map(
-            (selector) => getComputedStyle(document.querySelector(selector)).animationName,
-          ),
-        );
-        /** 줄어든 동작 설정에서 모든 애니메이션이 꺼졌는지 여부. */
-        const allStopped = animations.every((name) => name === 'none');
-        /** 기본 설정에서 모든 애니메이션이 살아 있는지 여부. */
-        const allRunning = animations.every((name) => name !== 'none');
+        /** 도는 선·채움 전환·추출 버튼 아이콘의 동작. */
+        const motion = await page.evaluate(() => {
+          /** 테두리 길이 요소. 도는 선이거나 찬 길이다. */
+          const arc = document.querySelector('.stage-frame .progress-border__run, .stage-frame .progress-border__fill');
+          /** 추출 버튼 아이콘. */
+          const buttonIcon = document.querySelector('.extract-button .icon');
+          /** 계산된 스타일. */
+          const arcStyle = getComputedStyle(arc);
 
-        if (reducedMotion === 'reduce' ? !allStopped : !allRunning) {
-          throw new Error(`Unexpected animations for ${status}/${reducedMotion}: ${JSON.stringify(animations)}`);
+          return {
+            animation: arcStyle.animationName,
+            buttonIconAnimation: getComputedStyle(buttonIcon).animationName,
+            transitionDuration: arcStyle.transitionDuration,
+            transitionTimingFunction: arcStyle.transitionTimingFunction,
+          };
+        });
+
+        // 버튼 아이콘은 어느 설정에서도 돌지 않는다.
+        if (motion.buttonIconAnimation !== 'none') {
+          throw new Error(`Expected the extract button icon not to spin for ${status}/${reducedMotion}: ${JSON.stringify(motion)}`);
+        }
+
+        if (bar.kind === 'running') {
+          // 도는 선: 기본 설정에서는 계속 돌고, 줄어든 동작에서는 멈춘 짧은 선으로 남는다.
+          if (reducedMotion === 'reduce' ? motion.animation !== 'none' : motion.animation === 'none') {
+            throw new Error(`Unexpected running-line animation for ${status}/${reducedMotion}: ${JSON.stringify(motion)}`);
+          }
+
+          if (await page.locator('.stage-frame .progress-border__run').count() !== 1) {
+            throw new Error(`Expected the short line to stay visible for ${status}/${reducedMotion}.`);
+          }
+        } else if (reducedMotion === 'reduce' ? motion.transitionDuration !== '0s' : motion.transitionDuration !== '0.3s' || motion.transitionTimingFunction !== 'ease-out') {
+          // 찬 길이: 새 값은 0.3초 ease-out으로 채우고, 줄어든 동작에서는 바로 바뀐다.
+          throw new Error(`Unexpected fill transition for ${status}/${reducedMotion}: ${JSON.stringify(motion)}`);
         }
 
         if (reducedMotion === 'no-preference') {
@@ -940,7 +1014,7 @@ async function verifyRecentRequestsFlow(origin) {
       storedOptions: {
         mode: 'audio',
         recentDownloadJobs: [
-          createStoredJob(0, { jobId: 'job-processing', sourceUrl: 'https://www.youtube.com/watch?v=procVID0001', status: 'processing', title: '처리 중인 라이브' }),
+          createStoredJob(0, { jobId: 'job-processing', progress: 42, sourceUrl: 'https://www.youtube.com/watch?v=procVID0001', status: 'processing', title: '처리 중인 라이브' }),
           createStoredJob(1, { errorCode: 'EXTRACTION_FAILED', jobId: 'job-failed', message: '추출하지 못했어요.', quality: '720', sourceUrl: 'https://www.youtube.com/watch?v=failVID0001', status: 'failed', title: '실패한/뮤직비디오', type: 'video' }),
           createStoredJob(2, { displayStatus: 'expired', downloadUrl: null, jobId: 'job-expired', sourceUrl: 'https://youtu.be/explVID0001', status: 'completed', title: '만료된 강의' }),
           // 원본 주소·제목 필드가 생기기 전에 저장된 예전 완료 job.
@@ -953,7 +1027,7 @@ async function verifyRecentRequestsFlow(origin) {
 
     await page.locator('figure.stage').waitFor({ timeout: 10000 });
     // 무대 아래 줄은 최신 세 개와 더보기 버튼만 보여준다.
-    await page.getByRole('button', { name: '처리 중인 라이브, 처리 중' }).waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: '처리 중인 라이브, 받는 중' }).waitFor({ timeout: 10000 });
     await page.getByRole('button', { name: '만료된 강의, 만료됨' }).waitFor({ timeout: 10000 });
     await page.getByRole('button', { name: '비디오 MP4, 완료' }).waitFor({ timeout: 10000 });
     await page.getByRole('button', { name: '최근 요청 모두 보기' }).waitFor({ timeout: 10000 });
@@ -965,8 +1039,14 @@ async function verifyRecentRequestsFlow(origin) {
       throw new Error(`Unexpected recent strip states: ${JSON.stringify(stripStates)}`);
     }
 
+    // 무대 아래 줄의 썸네일에는 진행 테두리도 모서리 배지도 없다.
+    if ((await page.locator('.recent-strip .progress-border, .recent-badge').count()) !== 0) {
+      throw new Error('Expected neither a progress border nor a badge on the recent strip thumbnails.');
+    }
+
     // 다른 영상의 진행은 무대를 바꾸지 않는다.
     await expectDownloadButtonState(page, '추출 시작', false);
+    await expectNoStageVeil(page);
     await saveScreenshot(page, 'popup-recent-strip-light.png');
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
     await saveScreenshot(page, 'popup-recent-strip-dark.png');
@@ -993,7 +1073,7 @@ async function verifyRecentRequestsFlow(origin) {
     );
     /** 기대하는 항목. 예전 job은 형식 이름을 제목으로, 중립 배경을 썸네일로 쓴다. */
     const expectedRows = [
-      { action: null, id: 'job-processing', state: '처리 중', thumbnail: 'image', title: '처리 중인 라이브' },
+      { action: null, id: 'job-processing', state: '받는 중', thumbnail: 'image', title: '처리 중인 라이브' },
       { action: '다시 요청', id: 'job-expired', state: '만료됨', thumbnail: 'image', title: '만료된 강의' },
       { action: '다시 다운로드', id: 'job-legacy', state: '완료', thumbnail: 'fallback', title: '비디오 MP4' },
       { action: null, id: 'job-queued', state: '대기 중', thumbnail: 'image', title: '대기 중인 팟캐스트' },
@@ -1001,6 +1081,14 @@ async function verifyRecentRequestsFlow(origin) {
 
     if (JSON.stringify(rows) !== JSON.stringify(expectedRows)) {
       throw new Error(`Unexpected recent rows: ${JSON.stringify(rows)}`);
+    }
+
+    // 진행 중인 요청은 같은 테두리를 두르고, 끝났거나 만료된 요청에는 테두리도 모서리 배지도 없다.
+    await expectProgressBar(page.locator('[data-job-id="job-processing"]'), { kind: 'filled', name: '처리 중인 라이브, 추출 진행률', value: '42' });
+    await expectProgressBar(page.locator('[data-job-id="job-queued"]'), { kind: 'running', name: '대기 중인 팟캐스트, 추출 진행률', value: null });
+
+    if ((await page.locator('[data-job-id="job-expired"] .progress-border, [data-job-id="job-legacy"] .progress-border, .recent-badge').count()) !== 0) {
+      throw new Error('Expected no border on finished or expired requests and no corner badge on the recent view.');
     }
 
     await expectNoHorizontalOverflow(page);
@@ -1046,6 +1134,244 @@ async function verifyRecentRequestsFlow(origin) {
     return requests;
   } finally {
     await browser.close();
+  }
+}
+
+/**
+ * 가짜 진행률(값 없음 → 42 → 100 → 완료)이 무대, 최근 요청 화면, 검색 결과에서 같은 테두리로 보이는지 확인한다.
+ * 진행 테두리는 썸네일 바깥을 위쪽 가운데에서 시계 방향으로 두르고, 무대 아래 최근 요청 줄에는 표시가 없다.
+ * Background가 저장하는 최근 요청 목록을 storage에 직접 써서 폴링마다 값이 바뀌는 것을 흉내 낸다.
+ */
+async function verifyProgressBorderFlow(origin) {
+  /** Browser instance. */
+  const browser = await chromium.launch();
+  /** 무대 영상 주소. 활성 탭 영상이라 무대에 오른다. */
+  const stageVideoUrl = 'https://www.youtube.com/watch?v=abc123_DEF0';
+  /** 생성 시각 기준. */
+  const now = Date.now();
+
+  /** 무대 영상의 job을 지정한 상태로 만든다. */
+  function stageJob(overrides) {
+    return {
+      createdAt: new Date(now).toISOString(),
+      displayStatus: overrides.status,
+      downloadUrl: null,
+      errorCode: null,
+      jobId: 'job-progress',
+      message: '',
+      progress: null,
+      quality: '192',
+      retentionDays: 7,
+      sourceUrl: stageVideoUrl,
+      status: 'processing',
+      title: '진행 표시 영상',
+      type: 'audio',
+      ...overrides,
+    };
+  }
+
+  /** 무대 아래 줄에 함께 올라오는 이전 완료 요청. */
+  const olderJob = {
+    ...stageJob({ status: 'completed' }),
+    createdAt: new Date(now - 60_000).toISOString(),
+    downloadUrl: `${expectedApiOrigin}/downloads/job-older/file`,
+    jobId: 'job-older',
+    progress: 100,
+    sourceUrl: 'https://www.youtube.com/watch?v=olderVID001',
+    title: '이전에 받은 영상',
+  };
+
+  try {
+    /** 무대·최근 요청 화면 page. */
+    const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
+
+    await routeYoutubeThumbnails(page, { available: true });
+    await installFakeChromeApi(page, {
+      currentTabTitle: '진행 표시 영상 - YouTube',
+      storedOptions: { mode: 'audio', recentDownloadJobs: [stageJob({ progress: null }), olderJob] },
+    });
+    await page.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+
+    /** 무대 썸네일 상자. */
+    const stage = page.locator('.stage-frame');
+
+    // 값 없음: 도는 선이다. 썸네일은 어두워지지 않고 퍼센트 숫자와 모서리 배지가 없다.
+    await expectProgressBar(stage, { kind: 'running', name: '추출 진행률', value: null });
+    await expectNoStageVeil(page);
+    await expectLiveText(page, '대기 중');
+    await expectDownloadButtonState(page, '대기 중', true);
+
+    /** 테두리와 무대 썸네일의 위치, 경로 시작점·방향. */
+    const geometry = await page.evaluate(() => {
+      /** 테두리 상자. */
+      const barBox = document.querySelector('.stage-frame .progress-border').getBoundingClientRect();
+      /** 무대 썸네일 상자. */
+      const thumbBox = document.querySelector('figure.stage').getBoundingClientRect();
+      /** 테두리 선 경로. */
+      const path = document.querySelector('.stage-frame .progress-border__track');
+      /** 경로의 시작점과 조금 간 점. */
+      const start = path.getPointAtLength(0);
+      const ahead = path.getPointAtLength(8);
+
+      return {
+        aheadMovesRight: ahead.x > start.x && Math.abs(ahead.y - start.y) < 0.5,
+        outsideBottom: barBox.bottom - thumbBox.bottom,
+        outsideLeft: thumbBox.left - barBox.left,
+        outsideRight: barBox.right - thumbBox.right,
+        outsideTop: thumbBox.top - barBox.top,
+        startsAtTopCenter: Math.abs(start.x - barBox.width / 2) < 0.5 && start.y < 3,
+      };
+    });
+
+    if (
+      !geometry.startsAtTopCenter ||
+      !geometry.aheadMovesRight ||
+      [geometry.outsideTop, geometry.outsideRight, geometry.outsideBottom, geometry.outsideLeft].some((outside) => Math.abs(outside - 5) > 0.5)
+    ) {
+      throw new Error(`Expected the border outside the thumbnail, starting at the top center and going clockwise: ${JSON.stringify(geometry)}`);
+    }
+
+    // 무대 아래 최근 요청 줄의 썸네일에는 테두리도 배지도 없다.
+    if ((await page.locator('.recent-strip .progress-border, .recent-badge').count()) !== 0) {
+      throw new Error('Expected neither a border nor a badge on the recent strip thumbnails.');
+    }
+
+    await saveScreenshot(page, 'popup-progress-unknown-light.png');
+
+    // 42%: 실제 값만큼 찬 테두리다. 다음 값으로 넘어가도 같은 요소가 0.3초 ease-out으로 채워진다.
+    await publishStoredJobs(page, [stageJob({ progress: 42 }), olderJob]);
+    await expectProgressBar(stage, { kind: 'filled', name: '추출 진행률', value: '42' });
+    await expectLiveText(page, '받는 중');
+    await expectDownloadButtonState(page, '받는 중', true);
+
+    /** 채움 길이와 전환 속성. */
+    const fill = await page.evaluate(() => {
+      /** 찬 길이 경로. */
+      const arc = document.querySelector('.stage-frame .progress-border__fill');
+
+      return { dasharray: arc.style.strokeDasharray, duration: getComputedStyle(arc).transitionDuration, easing: getComputedStyle(arc).transitionTimingFunction };
+    });
+
+    if (!/^42[ ,]/.test(fill.dasharray) || fill.duration !== '0.3s' || fill.easing !== 'ease-out') {
+      throw new Error(`Expected the border filled to 42 with a 0.3s ease-out transition: ${JSON.stringify(fill)}`);
+    }
+
+    await saveScreenshot(page, 'popup-progress-42-light.png');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await saveScreenshot(page, 'popup-progress-42-dark.png');
+    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+
+    // 값이 자라도 live region 문장은 그대로다: 퍼센트마다 읽지 않는다.
+    await publishStoredJobs(page, [stageJob({ progress: 77 }), olderJob]);
+    await expectProgressBar(stage, { kind: 'filled', name: '추출 진행률', value: '77' });
+    await expectLiveText(page, '받는 중');
+
+    // 최근 요청 화면: 같은 테두리, 상태는 글자로 보인다.
+    await page.getByRole('button', { name: '최근 요청 모두 보기' }).click();
+    await page.getByRole('heading', { name: '최근 요청' }).waitFor({ timeout: 10000 });
+
+    /** 무대 영상의 최근 요청 줄. */
+    const row = page.locator('.recent-row[data-job-id="job-progress"]');
+
+    await expectProgressBar(row, { kind: 'filled', name: '진행 표시 영상, 추출 진행률', value: '77' });
+    await row.getByText('받는 중', { exact: true }).waitFor({ timeout: 10000 });
+    await saveScreenshot(page, 'popup-progress-recent-light.png');
+
+    await publishStoredJobs(page, [stageJob({ progress: 100 }), olderJob]);
+    await expectProgressBar(row, { kind: 'running', name: '진행 표시 영상, 추출 진행률', value: null });
+    await row.getByText('마무리 중', { exact: true }).waitFor({ timeout: 10000 });
+
+    await publishStoredJobs(page, [stageJob({ displayStatus: 'completed', downloadUrl: `${expectedApiOrigin}/downloads/job-progress/file`, progress: 100, status: 'completed' }), olderJob]);
+    await expectProgressBar(row, { kind: 'none' });
+    await row.getByText('완료', { exact: true }).waitFor({ timeout: 10000 });
+
+    if ((await page.locator('.progress-border, .recent-badge').count()) !== 0) {
+      throw new Error('Expected no border and no corner badge once every request is done.');
+    }
+
+    // 무대로 돌아오면 완료는 초록 덮개, 진행 테두리는 없다.
+    await page.getByRole('button', { name: '뒤로' }).click();
+    await page.locator('figure.stage [data-veil="done"]').waitFor({ timeout: 10000 });
+    await expectProgressBar(stage, { kind: 'none' });
+    await page.locator('figure.stage [data-veil]').waitFor({ state: 'detached', timeout: 5000 });
+    await page.close();
+
+    /** 검색 결과 page. */
+    const searchPage = await browser.newPage({ viewport: { width: 360, height: 640 } });
+
+    await routeYoutubeThumbnails(searchPage, { available: true });
+    await searchPage.route('https://www.youtube.com/results**', (route) =>
+      route.fulfill({
+        body: fakeSearchPageHtml,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/html; charset=utf-8' },
+        status: 200,
+      }),
+    );
+    await installFakeChromeApi(searchPage, {
+      currentTabTitle: '예시 페이지',
+      currentTabUrl: 'https://example.com/',
+      storedOptions: { mode: 'audio' },
+      youtubePermissionGranted: true,
+    });
+    await searchPage.goto(`${origin}/popup.html`, { timeout: 10000, waitUntil: 'domcontentloaded' });
+    await searchPage.getByRole('button', { name: 'YouTube 검색' }).click();
+    await searchPage.getByRole('textbox', { name: 'YouTube 검색' }).fill('토마토 파스타 만들기');
+    await searchPage.keyboard.press('Enter');
+    await searchResultRows(searchPage).first().waitFor({ timeout: 10000 });
+
+    /** 진행을 지켜볼 결과 줄. */
+    const resultRow = searchResultRows(searchPage).first();
+    /** 그 결과의 영상 ID. */
+    const videoId = String(await resultRow.getAttribute('data-video-id'));
+    /** 그 결과의 제목. */
+    const title = (await resultRow.locator('.search-row__title').textContent()) ?? '';
+    /** 그 결과 영상의 job을 지정한 상태로 만든다. */
+    const resultJob = (overrides) => stageJob({ jobId: 'job-result', sourceUrl: `https://www.youtube.com/watch?v=${videoId}`, title, ...overrides });
+
+    await publishStoredJobs(searchPage, [resultJob({ progress: null })]);
+    await expectProgressBar(resultRow, { kind: 'running', name: `${title}, 추출 진행률`, value: null });
+    await expectProgressBarOutsideThumbnail(resultRow.locator('.search-row__thumb'), resultRow.locator('.progress-border'));
+
+    // 진행 중에는 다운로드 버튼이 없고, 상태는 글자로 보이지 않는다(보조 기술에만 전한다).
+    if ((await resultRow.getByRole('button', { name: `${title}, 다운로드` }).count()) !== 0) {
+      throw new Error('Expected no download button while the result is in progress.');
+    }
+
+    await publishStoredJobs(searchPage, [resultJob({ progress: 42 })]);
+    await expectProgressBar(resultRow, { kind: 'filled', name: `${title}, 추출 진행률`, value: '42' });
+
+    /** 결과 줄의 상태 줄이 눈에 보이는지 여부와 문장. */
+    const visibleStatus = await resultRow.locator('.search-row__status').evaluate((status) => ({
+      text: status.textContent,
+      visible: status.getBoundingClientRect().width > 1,
+    }));
+
+    if (visibleStatus.text !== '받는 중' || visibleStatus.visible) {
+      throw new Error(`Expected the in-progress state to reach assistive technology only: ${JSON.stringify(visibleStatus)}`);
+    }
+
+    await saveThemedScreenshots(searchPage, 'popup-search-progress');
+
+    await publishStoredJobs(searchPage, [resultJob({ progress: 100 })]);
+    await expectProgressBar(resultRow, { kind: 'running', name: `${title}, 추출 진행률`, value: null });
+
+    await publishStoredJobs(searchPage, [resultJob({ displayStatus: 'completed', downloadUrl: `${expectedApiOrigin}/downloads/job-result/file`, progress: 100, status: 'completed' })]);
+    await expectProgressBar(resultRow, { kind: 'none' });
+    await resultRow.getByText('완료', { exact: true }).waitFor({ timeout: 10000 });
+    await resultRow.getByRole('button', { name: `${title}, 다운로드` }).waitFor({ timeout: 10000 });
+    await expectNoHorizontalOverflow(searchPage);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** 진행 테두리가 썸네일 바깥을 둘러싸고 있는지 확인한다. */
+async function expectProgressBarOutsideThumbnail(thumbnail, bar) {
+  /** 썸네일과 테두리 상자. */
+  const boxes = { bar: await bar.boundingBox(), thumbnail: await thumbnail.boundingBox() };
+
+  if (!boxes.bar || !boxes.thumbnail || boxes.bar.x > boxes.thumbnail.x - 4.5 || boxes.bar.y > boxes.thumbnail.y - 4.5 || boxes.bar.width < boxes.thumbnail.width + 9.5 || boxes.bar.height < boxes.thumbnail.height + 9.5) {
+    throw new Error(`Expected the border to surround the thumbnail: ${JSON.stringify(boxes)}`);
   }
 }
 

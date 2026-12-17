@@ -36,16 +36,28 @@
 ### 진행 단계
 
 - 무대 진행 단계(`StagePhase`)는 무대 영상의 최신 job과 이번 Popup의 제출 결과에서 도출한다: `idle` → `checking`(서버 확인·제출) → `queued` → `processing` → `done`(약 1.8초 뒤 `idle`로 복귀), 실패는 `failed`(job 실패·서버가 거부한 접수, 서버 메시지 표시)와 `unreachable`(서버 연결 실패, 구름 아이콘과 `서버에 연결할 수 없어요`)로 구분한다. 다시 시도할 수 있는지는 실패 코드 하나의 규칙(`isRetryableDownloadFailure`)으로 정하며, 무대와 Chrome 알림이 함께 쓴다. 서버 연결 실패·업로드 실패·추출 실패·알 수 없음·실패 코드가 없는 접수 거부는 다시 시도할 수 있고, 파일이 너무 큼(`VIDEO_TOO_LARGE`)·YouTube 로그인 필요·선택한 품질 없음·잘못된 주소는 다시 시도할 수 없다.
-- `checking`·`queued`·`processing`은 무대 위 흰 회전 링(대기는 링 안 시계 아이콘)이고 숫자가 없다. 형식·품질·파일명 편집과 그 영상의 제출이 잠긴다. `done`은 초록 체크 덮개, 실패는 어두운 덮개 위 crimson 아이콘과 오류 한 줄이다.
+- `checking`·`queued`·`processing`은 무대 썸네일 바깥의 진행 테두리로 보이고(위쪽 가운데에서 시계 방향, 퍼센트 숫자 없음), 썸네일을 덮지 않는다. 서버 확인·대기·값 없음·처리 중 100(마무리 중)은 짧은 선이 도는 모양이고, 처리 중 0~99는 서버가 알린 값만큼 찬 테두리다. 형식·품질·파일명 편집과 그 영상의 제출이 잠긴다. `done`은 테두리 없이 초록 체크 덮개, 실패는 어두운 덮개 위 crimson 아이콘과 오류 한 줄이다.
+- 진행 표시는 job의 상태와 `progress` 하나에서 규칙 한 곳(`deriveJobProgress`)이 정하고, 무대(`stageProgress`)·검색 결과의 진행 중 요청(`busy.progress`)·최근 요청(`progress`)이 같은 값을 그린다. 상태별 표시는 아래 표와 같다. 값은 기존 폴링(2.5초)마다 저장되는 job에서 오므로 새 통신이 없고, Popup을 다시 열면 저장된 최근 값부터 보인다.
+
+| job 상태 | `progress` | 테두리 | 상태 글자(최근 요청 화면) |
+| --- | --- | --- | --- |
+| 대기 | 0 | 도는 선 | `대기 중` |
+| 처리 중 | `null` | 도는 선 | `대기 중` |
+| 처리 중 | 0~99 | 값만큼 찬 테두리 | `받는 중` |
+| 처리 중 | 100 | 도는 선 | `마무리 중` |
+| 완료 | 100 | 없음 | `완료` |
+| 실패·만료 | - | 없음 | 없음(만료는 `만료됨`) |
+
+- 진행 테두리 컴포넌트는 무대·검색 결과·최근 요청 화면이 함께 쓴다. 새 값은 0.3초 ease-out으로 채우고, 줄어든 동작 설정에서는 채운 길이만 바로 바뀌며 도는 선은 멈춘 짧은 선이다. 테두리는 progressbar(이름 `추출 진행률`, 검색 결과·최근 요청은 영상 제목을 앞에 붙임)이고 값을 모르면 `aria-valuenow` 없이 전달한다.
 - 다른 영상의 job 진행은 무대에 영향을 주지 않고 최근 요청 줄에만 반영한다. 여러 job을 독립적으로 추적하는 동작은 유지한다.
 - Popup을 닫았다 열어도 같은 영상의 job이 진행 중이면 무대에 그 단계가 다시 보인다.
-- 단계가 바뀔 때마다 live region으로 `서버 확인 중`, `대기 중`, `처리 중`, `다운로드를 시작했어요`를 읽는다. 오류 문장은 모두 한국어다.
+- 상태가 바뀔 때만 live region으로 `서버 확인 중`, `대기 중`, `받는 중`, `마무리 중`, `다운로드를 시작했어요`를 읽는다. 값만 자라는 동안은 문장이 같아 퍼센트마다 읽지 않는다. 오류 문장은 모두 한국어다.
 
 | 무대 단계 | 추출 버튼 |
 | --- | --- |
 | 원본 없음·잘못됨 | 잠김(회색, 다운로드 아이콘) |
 | `idle`·`done` | 빨강, 다운로드 아이콘, 이름 `추출 시작` |
-| `checking`·`queued`·`processing` | 잠김(회색 바탕), 파란 회전 아이콘. 스펙 25번의 "회색 회전 아이콘" 대신 스펙 표·시안을 따른 사용자 결정(2026-11-13) |
+| `checking`·`queued`·`processing` | 잠김(회색 바탕), 다운로드 아이콘 그대로(회전 없음). 이름은 진행 상태 문장. 진행은 썸네일 테두리가 보인다 |
 | `failed`·`unreachable`(다시 시도할 수 있는 실패) | 빨강, 다시 시도 아이콘, 이름 `다시 시도`(같은 조건 재제출) |
 | `failed`(다시 시도할 수 없는 실패) | 잠김(이유 한 줄만 표시, 이름 `추출 시작`). 형식이나 품질을 바꾸면 실패 표시가 걷혀 다시 요청할 수 있다. 진행 중에 검색 화면에서 이미 조건을 바꿨다면 이유만 보이고 잠기지 않는다. 파일명만 고쳐서는 풀리지 않는다. |
 
@@ -88,11 +100,11 @@ API base URL은 `WXT_MYTUBE_EXTRACT_API_BASE_URL` 환경 변수로 정하며 pop
 ### 최근 요청
 
 - 추출 버튼 아래 최근 요청 줄은 최신 3건의 썸네일과 더보기 버튼을 보여 주고, 누르면 Popup 안의 `recent` 화면이 열린다. 기록이 없으면 줄을 숨기고, `recent` 화면에서 빈 상자 아이콘을 보여 준다.
-- 실패한 요청은 줄과 `recent` 화면에 나오지 않는다. 썸네일 모서리 배지는 대기(회색 시계)·처리(파랑)·완료(초록 체크)이고, 만료는 흐린 썸네일이다.
-- 목록 항목은 썸네일, 영상 제목, 형식 아이콘과 품질(화면에는 숫자만, 단위는 스크린리더용), 요청 시각, 상태 아이콘과 상태명, 행동 하나를 보여 준다.
+- 실패한 요청은 줄과 `recent` 화면에 나오지 않는다. 줄의 썸네일에는 진행 테두리도 모서리 배지도 없고(접근 가능한 이름에만 `대기 중`·`받는 중`·`마무리 중`·`완료`·`만료됨`을 담는다), 만료는 흐린 썸네일이다.
+- 목록 항목은 썸네일(진행 중이면 진행 테두리), 영상 제목, 형식 아이콘과 품질(화면에는 숫자만, 단위는 스크린리더용), 요청 시각, 상태 글자(`대기 중`·`받는 중`·`마무리 중`·`완료`·`만료됨`, 상태가 바뀔 때만 live region으로 읽힘), 행동 하나를 보여 준다. 모서리 배지와 상태 아이콘은 없다.
   - 완료: `다시 다운로드`. 보관 기간 안의 `downloadUrl`로 로컬 다운로드를 다시 시작한다.
   - 만료: `다시 요청`. job의 원본·형식·품질과 기본 파일명으로 알림 재시도와 같은 Background 제출 경로를 쓴다. 같은 영상의 job이 진행 중이면 잠긴다.
-  - 대기·처리: 행동 없이 상태 아이콘만 둔다.
+  - 대기·처리: 행동 없이 같은 자리를 비워 두고, 진행은 썸네일 테두리와 상태 글자가 보인다.
 - 뒤로 버튼으로 무대 화면에 돌아간다.
 
 ### Popup 검색
@@ -279,7 +291,7 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 - `pnpm --filter chrome-extension run build:production`은 `.env` 값과 관계없이 운영 API 주소(`https://mytube-extract-api.codeliners.cc`)로 같은 빌드를 한다. `test:browser`와 `test:browser:overlay`는 이 빌드를 쓰므로, 검사를 돌린 뒤에도 `.output/chrome-mv3`에는 운영 주소 빌드가 남는다.
 - `pnpm --filter chrome-extension run test`가 URL 검증, job API 매핑, active/recent storage 직렬화·복구, popup 상태 전이, Overlay 품질·메시지·파일명·권한 계약을 검증한다.
 - `pnpm --filter chrome-extension run lint`가 WXT type generation과 TypeScript compile을 검증한다.
-- `pnpm --filter chrome-extension run test:browser`가 실제 API `/health`, WXT load unpacked 렌더링, built popup의 무대 자동 지정·붙여넣기 칸·잘못된 주소·서버 실패·접수 거부·다운로드 시작·파일명 편집·진행 복원·최근 요청 줄과 목록·설정 화면의 테마와 썸네일 버튼 권한 흐름, 그리고 Overlay 스모크를 검증한다. 실제 API에는 `/health` GET만 보내고 나머지 API 응답은 가짜로 대신한다. 붙여넣은 영상의 접수 뒤 API 제목 표시와 200% 확대에서 무대·최근 요청·설정 화면의 조작이 잘리거나 가려지지 않는지도 확인한다. 저장해 둔 가짜 검색 결과 페이지로 권한 안내·검색 중·결과·결과 없음·네트워크 실패·페이지 읽기 실패·다시 시도, 같은 탭을 다시 읽어 Popup을 다시 연 것처럼 만든 마지막 검색 복원(영상 탭이 아닐 때 검색 화면, 영상 탭일 때 무대와 돋보기 뒤의 결과, 권한 창 때문에 닫힌 뒤 같은 검색어로 이어 검색)과 검색 안내 화면의 200% 확대도 확인한다. 가짜 Chrome API의 `storage.session`은 `sessionStorage`로 대신한다. 스모크는 빌드 manifest의 API host permission에서 번들이 쓰는 API origin을 읽어 그 origin을 가로채므로, `.env`에 다른 API 주소가 있어도 기본 실행이 통과한다. `MYTUBE_EXTRACT_POPUP_SCREENSHOT_DIR`·`MYTUBE_EXTRACT_OVERLAY_SCREENSHOT_DIR`를 지정하면 상태별 캡처를 남긴다.
+- `pnpm --filter chrome-extension run test:browser`가 실제 API `/health`, WXT load unpacked 렌더링, built popup의 무대 자동 지정·붙여넣기 칸·잘못된 주소·서버 실패·접수 거부·다운로드 시작·파일명 편집·진행 복원과 줄어든 동작·가짜 진행률(값 없음 → 42 → 100 → 완료)로 무대·최근 요청 화면·검색 결과의 진행 테두리·최근 요청 줄과 목록·설정 화면의 테마와 썸네일 버튼 권한 흐름, 그리고 Overlay 스모크를 검증한다. 실제 API에는 `/health` GET만 보내고 나머지 API 응답은 가짜로 대신한다. 붙여넣은 영상의 접수 뒤 API 제목 표시와 200% 확대에서 무대·최근 요청·설정 화면의 조작이 잘리거나 가려지지 않는지도 확인한다. 저장해 둔 가짜 검색 결과 페이지로 권한 안내·검색 중·결과·결과 없음·네트워크 실패·페이지 읽기 실패·다시 시도, 같은 탭을 다시 읽어 Popup을 다시 연 것처럼 만든 마지막 검색 복원(영상 탭이 아닐 때 검색 화면, 영상 탭일 때 무대와 돋보기 뒤의 결과, 권한 창 때문에 닫힌 뒤 같은 검색어로 이어 검색)과 검색 안내 화면의 200% 확대도 확인한다. 가짜 Chrome API의 `storage.session`은 `sessionStorage`로 대신한다. 스모크는 빌드 manifest의 API host permission에서 번들이 쓰는 API origin을 읽어 그 origin을 가로채므로, `.env`에 다른 API 주소가 있어도 기본 실행이 통과한다. `MYTUBE_EXTRACT_POPUP_SCREENSHOT_DIR`·`MYTUBE_EXTRACT_OVERLAY_SCREENSHOT_DIR`를 지정하면 상태별 캡처를 남긴다.
 - `pnpm --filter chrome-extension run test:browser:overlay`가 Overlay unlisted script의 형식 아이콘·품질 막대, 품질 클릭 제출, 썸네일 호버 미리보기 모사 레이어가 덮어도 유지되는 호버 UI와 클릭 전달, 상단 바·`overflow` 부모에 가려진 영역 처리, `pointermove` 전 `pointerenter` 인식, 썸네일 크기 변화 추적, Tab 순서 이음, 저장된 job 변경에 따른 카드 상태 배지, 실패 배지 재시도, 응답 전 진행 Toast와 응답 뒤 접수 Toast를 포함한 전역 Toast, Shorts 제외, 동적 카드, 중복 주입을 검증한다. 이어서 채널 smoke(`youtube-overlay-channel-smoke.mjs`)가 채널 동영상 탭·채널 홈 shelf·채널 안 검색의 `yt-lockup-view-model`·`ytd-video-renderer` 카드에 Overlay가 한 번씩만 붙는지, 카드 제목을 읽어 요청하는지, 재생목록 카드와 지원하지 않는 채널 탭을 제외하는지, shelf를 `transform` transition으로 밀어도 상태 배지가 썸네일을 따라가는지 검증한다.
 - 실제 Chrome에서 새 프로필로 optional permission을 허용한 뒤 YouTube 홈·검색·구독·시청 추천 영역·채널 홈·채널 동영상 탭·채널 안 검색을 직접 열어 selector와 실제 다운로드를 확인해야 한다. 자동 fixture smoke 통과만으로 실제 YouTube 동작을 완료 처리하지 않는다. 특히 썸네일 재생을 켠 상태에서 호버 UI 유지·클릭, 오버레이 버튼으로 포인터를 옮길 때 미리보기가 닫히는지, Tab으로 썸네일에 포커스했을 때 호버 UI가 보이는지는 사람이 확인해야 한다(fixture는 번들 코드를 읽고 모사한 것이다).
 
