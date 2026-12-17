@@ -100,6 +100,8 @@ function createDevPreviewChromeApi({
   let youtubePermissionGranted = false;
   /** 등록된 storage.onChanged listener 목록. */
   const storageChangeListeners = new Set<StorageChangeListener>();
+  /** Preview의 session storage. 마지막 검색처럼 브라우저 세션 동안만 남는 값이라 메모리에만 둔다. */
+  const sessionItems: DevPreviewStoredOptions = {};
 
   /** preview storage에 값을 쓰고, localStorage에 반영한 뒤 onChanged listener에게 알린다. */
   function setStorageItems(items: DevPreviewStoredOptions): void {
@@ -211,6 +213,15 @@ function createDevPreviewChromeApi({
         remove(key: string, callback?: () => void) {
           delete currentOptions[key];
           storage.setItem(DEV_PREVIEW_STORAGE_KEY, JSON.stringify(currentOptions));
+          callback?.();
+        },
+      },
+      session: {
+        get(key: string, callback: (items: DevPreviewStoredOptions) => void) {
+          callback({ [key]: sessionItems[key] });
+        },
+        set(items: DevPreviewStoredOptions, callback?: () => void) {
+          Object.assign(sessionItems, items);
           callback?.();
         },
       },
