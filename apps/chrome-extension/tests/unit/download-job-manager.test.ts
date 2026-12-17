@@ -949,13 +949,14 @@ describe('download job manager recent jobs retention', () => {
   });
 
   it('keeps up to five failed jobs and five other jobs separately so failures never take a visible request slot', async () => {
-    /** 실패 job 6건(가장 오래된 것부터)과 완료 job 5건이 섞여 저장돼 있다. */
+    /** 서로 다른 영상의 실패 job 6건(가장 오래된 것부터)과 완료 job 5건이 섞여 저장돼 있다. */
     const initialJobs = [
       ...Array.from({ length: MAX_RECENT_DOWNLOAD_JOBS + 1 }, (_, index) =>
         createJob({
           createdAt: `2026-06-24T05:40:0${index}.000Z`,
           displayStatus: 'failed',
           jobId: `failed-${index}`,
+          sourceUrl: `https://www.youtube.com/watch?v=failedVID0${index}`,
           status: 'failed',
         }),
       ),
@@ -965,6 +966,7 @@ describe('download job manager recent jobs retention', () => {
           displayStatus: 'completed',
           downloadUrl: `/downloads/done-${index}/file`,
           jobId: `done-${index}`,
+          sourceUrl: `https://www.youtube.com/watch?v=doneVIDEO0${index}`,
           status: 'completed',
         }),
       ),
@@ -981,6 +983,7 @@ describe('download job manager recent jobs retention', () => {
               displayStatus: 'completed',
               downloadUrl: '/downloads/done-new/file',
               jobId: 'done-new',
+              sourceUrl: 'https://www.youtube.com/watch?v=doneVIDnew1',
               status: 'completed',
             }),
           ),
@@ -1062,6 +1065,71 @@ describe('download job manager recent jobs retention', () => {
       'done-2',
       'done-1',
       'done-0',
+    ]);
+  });
+
+  it('does not bring an old failure back after newer completed jobs push out the later success of the same video', async () => {
+    /** 실패했다가 다시 요청해 성공한 영상 주소. */
+    const retriedUrl = 'https://www.youtube.com/watch?v=retriedVID1';
+    /** 접수 순서대로 돌려줄 job. 같은 영상의 실패와 성공 뒤에 다른 영상 5건이 완료된다. */
+    const settledJobs = [
+      createJob({
+        createdAt: '2026-06-24T05:30:00.000Z',
+        displayStatus: 'failed',
+        errorCode: 'EXTRACTION_FAILED',
+        jobId: 'retried-failed',
+        sourceUrl: retriedUrl,
+        status: 'failed',
+      }),
+      createJob({
+        createdAt: '2026-06-24T05:31:00.000Z',
+        displayStatus: 'completed',
+        downloadUrl: '/downloads/retried-done/file',
+        jobId: 'retried-done',
+        sourceUrl: retriedUrl,
+        status: 'completed',
+      }),
+      ...Array.from({ length: MAX_RECENT_DOWNLOAD_JOBS }, (_, index) =>
+        createJob({
+          createdAt: `2026-06-24T05:40:0${index}.000Z`,
+          displayStatus: 'completed',
+          downloadUrl: `/downloads/other-${index}/file`,
+          jobId: `other-${index}`,
+          sourceUrl: `https://www.youtube.com/watch?v=otherVIDEO${index}`,
+          status: 'completed',
+        }),
+      ),
+    ];
+    /** 최근 job 저장소. */
+    const recentJobsStore = createFakeRecentJobsStore();
+    /** job manager. */
+    const manager = createDownloadJobManager(
+      createDependencies({
+        myTubeExtractClient: {
+          createDownloadJob: vi.fn().mockImplementation(() => Promise.resolve(settledJobs.shift())),
+          getDownloadJob: vi.fn(),
+        },
+        recentJobsStore,
+      }),
+    );
+
+    for (let count = settledJobs.length; count > 0; count -= 1) {
+      await manager
+        .submitJob({
+          apiBaseUrl: 'http://127.0.0.1:3030',
+          quality: '192',
+          sourceUrl: retriedUrl,
+          type: 'audio',
+        })
+        .catch(() => {});
+    }
+
+    expect(recentJobsStore.jobs.map((job) => job.jobId)).toEqual([
+      'other-4',
+      'other-3',
+      'other-2',
+      'other-1',
+      'other-0',
     ]);
   });
 

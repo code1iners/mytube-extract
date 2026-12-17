@@ -10,6 +10,8 @@ import {
 import {
   type CreateDownloadJobInput,
   type DownloadJob,
+  getDownloadJobVideoId,
+  selectLatestJobByVideoId,
 } from '../../domain/download-job/download-job';
 import {
   type MyTubeExtractClient,
@@ -148,10 +150,33 @@ export function createDownloadJobManager(
   }
 
   /**
+   * 같은 영상에 더 새로운 job이 있는 옛 실패를 지운다.
+   * 묶음을 따로 세므로 남겨 두면 새 job만 먼저 밀려났을 때 옛 실패가 그 영상의 최신 상태로 되살아난다.
+   */
+  function removeSupersededFailures(): void {
+    /** 영상 ID별 가장 최신 job. */
+    const latestJobs = selectLatestJobByVideoId([...jobs.values()]);
+
+    [...jobs.values()].forEach((job) => {
+      /** job 원본 영상 ID. 모르는 예전 job은 비교할 수 없어 그대로 둔다. */
+      const videoId = getDownloadJobVideoId(job);
+      /** 같은 영상의 가장 최신 job. */
+      const latestJob = videoId ? latestJobs.get(videoId) : undefined;
+
+      // 생성 시각이 같으면 어느 쪽이 새 요청인지 알 수 없으므로 지우지 않는다.
+      if (job.status === 'failed' && latestJob && latestJob.createdAt > job.createdAt) {
+        jobs.delete(job.jobId);
+      }
+    });
+  }
+
+  /**
    * 보이는 요청(실패 외)과 실패한 요청을 따로 세어, 각 묶음이 가득 찼을 때 가장 오래된 settled job부터 제거한다.
    * 실패는 Popup에 보이지 않고 Overlay만 쓰므로, 실패가 보이는 요청의 자리를 차지하지 않게 한다.
    */
   function retainRecentJobs(): void {
+    removeSupersededFailures();
+
     (['visible', 'failed'] as const).forEach((group) => {
       /** 이 묶음에 속한 job. */
       const groupJobs = [...jobs.values()].filter(
