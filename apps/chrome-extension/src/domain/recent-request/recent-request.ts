@@ -1,5 +1,6 @@
 import {
   type DownloadJob,
+  type DownloadJobStatus,
   type DownloadQuality,
   getDownloadJobVideoId,
 } from '../download-job/download-job';
@@ -11,11 +12,19 @@ export const RECENT_REQUEST_STRIP_LIMIT = 3;
 /** 하루의 길이(ms). 보관 기간 일수를 시각으로 바꿀 때 쓴다. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 최근 요청의 상태 배지. 만료는 job 상태가 아니라 보관 기간에서 도출한다. */
-export type RecentRequestState = 'queued' | 'processing' | 'completed' | 'failed' | 'expired';
+/** 최근 요청의 상태 배지. 만료는 job 상태가 아니라 보관 기간에서 도출한다. 실패한 요청은 최근 요청에 보이지 않으므로 상태에 없다. */
+export type RecentRequestState = 'queued' | 'processing' | 'completed' | 'expired';
 
-/** 최근 요청 항목마다 하나씩 두는 행동. 완료는 다시 다운로드, 실패는 다시 시도, 만료는 다시 요청이다. */
-export type RecentRequestAction = 'redownload' | 'retry' | 'rerequest';
+/** 최근 요청 항목마다 하나씩 두는 행동. 완료는 다시 다운로드, 만료는 다시 요청이다. */
+export type RecentRequestAction = 'redownload' | 'rerequest';
+
+/** 최근 요청에 보일 수 있는 job. 실패한 job은 저장은 하지만 최근 요청에서 숨긴다(실패는 무대와 Chrome 알림, 썸네일 Overlay가 알린다). */
+export type RecentRequestJob = DownloadJob & { status: Exclude<DownloadJobStatus, 'failed'> };
+
+/** job이 최근 요청에 보일 수 있는지 확인한다. */
+export function isRecentRequestJob(job: DownloadJob): job is RecentRequestJob {
+  return job.status !== 'failed';
+}
 
 /** 최근 요청 하나의 표시 정보. job에서 도출하며 화면은 이 값만 그린다. */
 export type RecentRequest = {
@@ -23,7 +32,7 @@ export type RecentRequest = {
   jobId: string;
   /** 상태 배지. */
   state: RecentRequestState;
-  /** 상태명(대기 중·처리 중·완료·실패·만료됨). */
+  /** 상태명(대기 중·처리 중·완료·만료됨). */
   stateLabel: string;
   /** 이 항목에서 할 수 있는 행동. 대기·처리 중이거나 다시 보낼 원본이 없으면 null이다. */
   action: RecentRequestAction | null;
@@ -45,7 +54,6 @@ export type RecentRequest = {
 const STATE_LABELS: Record<RecentRequestState, string> = {
   completed: '완료',
   expired: '만료됨',
-  failed: '실패',
   processing: '처리 중',
   queued: '대기 중',
 };
@@ -72,20 +80,18 @@ export function isDownloadJobExpired(job: DownloadJob, now: number): boolean {
 }
 
 /** job의 상태 배지를 정한다. */
-function deriveRecentRequestState(job: DownloadJob, now: number): RecentRequestState {
+function deriveRecentRequestState(job: RecentRequestJob, now: number): RecentRequestState {
   return isDownloadJobExpired(job, now) ? 'expired' : job.status;
 }
 
 /** 상태와 남은 원본 정보로 행동을 정한다. */
 function deriveRecentRequestAction(
-  job: DownloadJob,
+  job: RecentRequestJob,
   state: RecentRequestState,
 ): RecentRequestAction | null {
   switch (state) {
     case 'completed':
       return job.downloadUrl ? 'redownload' : null;
-    case 'failed':
-      return job.sourceUrl ? 'retry' : null;
     case 'expired':
       return job.sourceUrl ? 'rerequest' : null;
     default:
@@ -94,7 +100,7 @@ function deriveRecentRequestAction(
 }
 
 /** job 하나를 최근 요청 표시 정보로 바꾼다. */
-export function deriveRecentRequest(job: DownloadJob, now: number): RecentRequest {
+export function deriveRecentRequest(job: RecentRequestJob, now: number): RecentRequest {
   /** 원본 영상 ID. */
   const videoId = getDownloadJobVideoId(job);
   /** 상태 배지. */

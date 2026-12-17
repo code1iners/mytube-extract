@@ -27,7 +27,6 @@ const MODE_OPTIONS: ReadonlyArray<{ /** 다운로드 형식. */ mode: DownloadMo
 const RECENT_STATE_ICONS: Record<RecentRequestState, PopupIconName> = {
   completed: 'check',
   expired: 'clock-off',
-  failed: 'alert',
   processing: 'loader',
   queued: 'clock',
 };
@@ -36,7 +35,6 @@ const RECENT_STATE_ICONS: Record<RecentRequestState, PopupIconName> = {
 const RECENT_ACTION_VIEWS: Record<RecentRequestAction, { /** 행동 아이콘. */ icon: PopupIconName; /** 접근 가능한 이름. */ label: string }> = {
   redownload: { icon: 'down', label: '다시 다운로드' },
   rerequest: { icon: 'retry', label: '다시 요청' },
-  retry: { icon: 'retry', label: '다시 시도' },
 };
 
 /** 테마 선호 세 칸. */
@@ -660,6 +658,7 @@ function getExtractButtonView(snapshot: PopupDownloadSnapshot): ExtractButtonVie
   if (snapshot.stagePhase === 'checking') return { busy: true, icon: 'loader', label: '서버 확인 중' };
   if (snapshot.stagePhase === 'queued') return { busy: true, icon: 'loader', label: '대기 중' };
   if (snapshot.stagePhase === 'processing') return { busy: true, icon: 'loader', label: '처리 중' };
-  if (isStagePhaseProblem(snapshot.stagePhase)) return { busy: false, icon: 'retry', label: '다시 시도' };
+  // 다시 해도 실패할 이유면 다시 시도 대신 잠긴 추출 버튼만 보인다.
+  if (isStagePhaseProblem(snapshot.stagePhase) && snapshot.stageRetryable) return { busy: false, icon: 'retry', label: '다시 시도' };
   return { busy: false, icon: 'down', label: '추출 시작' };
 }

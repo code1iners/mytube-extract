@@ -1,6 +1,7 @@
 import {
   type CreateDownloadJobInput,
   type DownloadJob,
+  isRetryableDownloadFailure,
 } from '../../domain/download-job/download-job';
 
 /** 실패 알림에서 새 job을 만들 때 재사용할 입력. */
@@ -20,7 +21,7 @@ export const RETRYABLE_DOWNLOAD_NOTIFICATIONS_STORAGE_KEY =
 export type DownloadNotificationsAdapter = {
   /** 완료된 job 알림을 표시한다. */
   showCompleted(job: DownloadJob): Promise<void>;
-  /** 실패 사유와 재시도 동작이 있는 알림을 표시한다. */
+  /** 실패 사유를 알리는 알림을 표시한다. 다시 시도할 만한 실패에만 재시도 버튼을 둔다. */
   showFailed(job: DownloadJob, retryInput: DownloadJobRetryInput): Promise<void>;
   /** 알림 버튼에서 전달된 재시도 입력을 구독한다. */
   subscribeRetry(
@@ -99,16 +100,27 @@ export function createDownloadNotificationsAdapter(
       /** 실패 알림 ID. */
       const notificationId = getNotificationId('failed', job.jobId);
 
+      /** 실패 이유를 알리는 알림 내용. */
+      const failureNotification: chrome.notifications.NotificationCreateOptions = {
+        iconUrl: chromeApi.runtime.getURL('icon-128.png'),
+        message: job.message || '다운로드에 실패했어요.',
+        title: '다운로드 실패',
+        type: 'basic',
+      };
+
+      // 같은 조건으로 다시 해도 실패할 이유면 버튼 없이 이유만 알리고, 다시 시도할 입력도 남기지 않는다.
+      if (!isRetryableDownloadFailure(job.errorCode)) {
+        await createNotification(chromeApi, notificationId, failureNotification);
+        return;
+      }
+
       retryInputs.set(notificationId, retryInput);
 
       try {
         await saveRetryInput(notificationId, retryInput);
         await createNotification(chromeApi, notificationId, {
+          ...failureNotification,
           buttons: [{ title: '다시 시도' }],
-          iconUrl: chromeApi.runtime.getURL('icon-128.png'),
-          message: job.message || '다운로드에 실패했어요.',
-          title: '다운로드 실패',
-          type: 'basic',
         });
       } catch (error) {
         retryInputs.delete(notificationId);

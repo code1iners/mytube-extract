@@ -397,7 +397,7 @@ async function verifyZoom200Flow(origin) {
       currentTabTitle: '아주 긴 제목의 라이브 공연 풀버전 영상 - YouTube',
       storedOptions: {
         recentDownloadJobs: [
-          { createdAt, displayStatus: 'failed', downloadUrl: null, errorCode: 'EXTRACTION_FAILED', jobId: 'job-zoom-failed', message: '추출하지 못했어요.', progress: null, quality: '720', retentionDays: 7, sourceUrl: 'https://www.youtube.com/watch?v=failVID0001', status: 'failed', title: '확대 검사용 실패한 아주 긴 제목의 뮤직비디오', type: 'video' },
+          { createdAt, displayStatus: 'expired', downloadUrl: null, errorCode: null, jobId: 'job-zoom-expired', message: '', progress: 100, quality: '720', retentionDays: 7, sourceUrl: 'https://www.youtube.com/watch?v=explVID0001', status: 'completed', title: '확대 검사용 만료된 아주 긴 제목의 뮤직비디오', type: 'video' },
         ],
       },
     });
@@ -884,7 +884,7 @@ async function verifyRestoredProgressAndReducedMotion(origin) {
   }
 }
 
-/** 저장된 여러 상태의 최근 요청으로 무대 아래 줄의 배지, recent 화면의 항목별 행동, 다시 시도 재제출, 빈 상태를 확인한다. */
+/** 저장된 여러 상태의 최근 요청으로 실패한 요청이 숨겨지는지, 무대 아래 줄의 배지, recent 화면의 항목별 행동, 다시 요청 재제출, 빈 상태를 확인한다. */
 async function verifyRecentRequestsFlow(origin) {
   /** Browser instance. */
   const browser = await chromium.launch();
@@ -938,14 +938,14 @@ async function verifyRecentRequestsFlow(origin) {
     await page.locator('figure.stage').waitFor({ timeout: 10000 });
     // 무대 아래 줄은 최신 세 개와 더보기 버튼만 보여준다.
     await page.getByRole('button', { name: '처리 중인 라이브, 처리 중' }).waitFor({ timeout: 10000 });
-    await page.getByRole('button', { name: '실패한/뮤직비디오, 실패' }).waitFor({ timeout: 10000 });
     await page.getByRole('button', { name: '만료된 강의, 만료됨' }).waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: '비디오 MP4, 완료' }).waitFor({ timeout: 10000 });
     await page.getByRole('button', { name: '최근 요청 모두 보기' }).waitFor({ timeout: 10000 });
 
     /** 무대 아래 줄의 배지 상태. */
     const stripStates = await page.locator('.recent-strip__thumb').evaluateAll((items) => items.map((item) => item.dataset.state));
 
-    if (JSON.stringify(stripStates) !== JSON.stringify(['processing', 'failed', 'expired'])) {
+    if (JSON.stringify(stripStates) !== JSON.stringify(['processing', 'expired', 'completed'])) {
       throw new Error(`Unexpected recent strip states: ${JSON.stringify(stripStates)}`);
     }
 
@@ -956,8 +956,13 @@ async function verifyRecentRequestsFlow(origin) {
     await saveScreenshot(page, 'popup-recent-strip-dark.png');
     await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
+    // 실패한 요청은 저장돼 있어도 줄에 나오지 않는다.
+    if ((await page.getByRole('button', { name: /실패/ }).count()) !== 0) {
+      throw new Error('Expected no failed request in the recent strip.');
+    }
+
     // 썸네일을 눌러도 recent 화면이 열린다.
-    await page.getByRole('button', { name: '실패한/뮤직비디오, 실패' }).click();
+    await page.getByRole('button', { name: '만료된 강의, 만료됨' }).click();
     await page.getByRole('heading', { name: '최근 요청' }).waitFor({ timeout: 10000 });
 
     /** recent 화면 항목별 상태명과 행동 이름. */
@@ -973,7 +978,6 @@ async function verifyRecentRequestsFlow(origin) {
     /** 기대하는 항목. 예전 job은 형식 이름을 제목으로, 중립 배경을 썸네일로 쓴다. */
     const expectedRows = [
       { action: null, id: 'job-processing', state: '처리 중', thumbnail: 'image', title: '처리 중인 라이브' },
-      { action: '다시 시도', id: 'job-failed', state: '실패', thumbnail: 'image', title: '실패한/뮤직비디오' },
       { action: '다시 요청', id: 'job-expired', state: '만료됨', thumbnail: 'image', title: '만료된 강의' },
       { action: '다시 다운로드', id: 'job-legacy', state: '완료', thumbnail: 'fallback', title: '비디오 MP4' },
       { action: null, id: 'job-queued', state: '대기 중', thumbnail: 'image', title: '대기 중인 팟캐스트' },
@@ -989,18 +993,18 @@ async function verifyRecentRequestsFlow(origin) {
     await saveScreenshot(page, 'popup-recent-dark.png');
     await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
-    // 실패 항목의 다시 시도는 job의 원본·형식·품질로 새 job을 만들고, 파일명은 기본 이름을 쓴다.
-    await page.locator('[data-job-id="job-failed"]').getByRole('button', { name: '다시 시도' }).click();
+    // 만료 항목의 다시 요청은 job의 원본·형식·품질로 새 job을 만들고, 파일명은 기본 이름을 쓴다.
+    await page.locator('[data-job-id="job-expired"]').getByRole('button', { name: '다시 요청' }).click();
     await waitForRequestCount(requests, 'POST /downloads', 1);
     await page.waitForFunction(() => globalThis.__myTubeExtractDownloadFilename !== null, null, { timeout: 10000 });
     await expectLiveText(page, '다시 요청했어요');
 
-    /** 다시 시도로 만든 job 생성 요청 본문. */
+    /** 다시 요청으로 만든 job 생성 요청 본문. */
     const retryBody = requestBodies.find((body) => body.path === '/downloads')?.body;
-    /** 다시 시도한 job이 완료되어 저장된 파일명. */
+    /** 다시 요청한 job이 완료되어 저장된 파일명. */
     const retryFilename = await page.evaluate(() => globalThis.__myTubeExtractDownloadFilename);
 
-    if (retryBody?.type !== 'video' || retryBody.quality !== '720' || retryBody.url !== 'https://www.youtube.com/watch?v=failVID0001' || retryFilename !== '실패한 뮤직비디오.mp4') {
+    if (retryBody?.type !== 'audio' || retryBody.quality !== '192' || retryBody.url !== 'https://youtu.be/explVID0001' || retryFilename !== '만료된 강의.mp3') {
       throw new Error(`Unexpected retry: ${JSON.stringify({ retryBody, retryFilename })}`);
     }
 

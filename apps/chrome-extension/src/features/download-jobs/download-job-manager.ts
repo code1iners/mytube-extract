@@ -17,7 +17,7 @@ import {
 
 /** job 생성 직후 상태를 확인하는 간격(ms). */
 export const FAST_POLL_INTERVAL_MS = 2500;
-/** Popup에 보관하는 settled job의 최대 목록 길이. 진행 중 job은 이 상한으로 제거하지 않는다. */
+/** 보이는 요청과 실패한 요청 각각에 보관하는 job의 최대 개수. 진행 중 job은 이 상한으로 제거하지 않는다. */
 export const MAX_RECENT_DOWNLOAD_JOBS = 5;
 
 /** 실제 타이머 대신 주입해 폴링 시점을 통제할 수 있는 scheduler. */
@@ -147,21 +147,25 @@ export function createDownloadJobManager(
     return job.status === 'completed' || job.status === 'failed';
   }
 
-  /** 목록이 가득 찼을 때 가장 오래된 settled job부터 제거한다. */
+  /**
+   * 보이는 요청(실패 외)과 실패한 요청을 따로 세어, 각 묶음이 가득 찼을 때 가장 오래된 settled job부터 제거한다.
+   * 실패는 Popup에 보이지 않고 Overlay만 쓰므로, 실패가 보이는 요청의 자리를 차지하지 않게 한다.
+   */
   function retainRecentJobs(): void {
-    while (jobs.size > MAX_RECENT_DOWNLOAD_JOBS) {
-      /** 제거 후보가 될 수 있는 settled job. */
-      const oldestSettledJob = [...jobs.values()]
+    (['visible', 'failed'] as const).forEach((group) => {
+      /** 이 묶음에 속한 job. */
+      const groupJobs = [...jobs.values()].filter(
+        (job) => (job.status === 'failed' ? 'failed' : 'visible') === group,
+      );
+      /** 상한을 넘은 만큼 제거 후보가 될 수 있는 settled job. 오래된 것부터다. */
+      const removable = groupJobs
         .filter(isSettled)
-        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))[0];
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+        .slice(0, Math.max(0, groupJobs.length - MAX_RECENT_DOWNLOAD_JOBS));
 
-      if (!oldestSettledJob) {
-        // 진행 중 job만 남아 있으면 상태를 잃지 않도록 목록 길이를 초과해 보관한다.
-        return;
-      }
-
-      jobs.delete(oldestSettledJob.jobId);
-    }
+      // 진행 중 job은 상태를 잃지 않도록 상한을 넘겨서라도 보관한다.
+      removable.forEach((job) => jobs.delete(job.jobId));
+    });
   }
 
   /** job을 목록에 반영하고 보관 정책을 적용한다. */

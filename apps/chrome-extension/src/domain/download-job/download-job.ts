@@ -19,6 +19,22 @@ export type DownloadJobErrorCode =
   | 'UPLOAD_FAILED'
   | 'UNKNOWN';
 
+/** 같은 조건으로 다시 요청해도 같은 이유로 실패하는 실패 코드. 형식이나 품질을 바꿔야 결과가 달라질 수 있다. */
+const NON_RETRYABLE_ERROR_CODES: ReadonlySet<DownloadJobErrorCode> = new Set([
+  'INVALID_URL',
+  'VIDEO_TOO_LARGE',
+  'YOUTUBE_AUTH_REQUIRED',
+  'YOUTUBE_FORMAT_UNAVAILABLE',
+]);
+
+/**
+ * 같은 조건으로 다시 시도할 만한 실패인지 판정한다. 무대와 Chrome 알림이 이 규칙 하나를 함께 쓴다.
+ * 서버 연결 실패처럼 실패 코드가 없는 경우와 알 수 없는 실패는 일시적일 수 있으므로 다시 시도할 수 있다.
+ */
+export function isRetryableDownloadFailure(errorCode: DownloadJobErrorCode | null): boolean {
+  return errorCode === null || !NON_RETRYABLE_ERROR_CODES.has(errorCode);
+}
+
 /** 다운로드 job 상태 snapshot. */
 export type DownloadJob = {
   /** job ID. */
