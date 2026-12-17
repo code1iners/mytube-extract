@@ -43,7 +43,7 @@
 ## Request route query
 
 - job 생성 응답을 받기 전에는 처리 단계나 가짜 진행률 대신 경량 `accepting` 상태를 표시한다.
-- 영상·자막은 `RequestProgress`로 확인된 수치가 있을 때만 진행률을 표시한다. 자막 업로드 수치는 기존 어댑터를 통해 받는다. 완료에는 막대를 표시하지 않는다. 요청 내역의 `RequestFlow`는 해당 내역 티켓에서 변경한다.
+- 영상·자막은 `RequestProgress`로 확인된 수치가 있을 때만 진행률을 표시한다. 영상이 처리 중 100이면 숫자 대신 `마무리 중`을 보이고, 바뀌는 퍼센트는 낭독하지 않는다. 자막 업로드 수치는 기존 어댑터를 통해 받는다. 완료에는 막대를 표시하지 않는다. 요청 내역의 `RequestFlow`는 해당 내역 티켓에서 변경한다.
 - U/F 입력 이동 단축키는 제공하지 않는다.
 - 생성 응답의 `jobId`로 `/video`는 download job, `/subtitles`는 subtitle job 상태를 조회한다.
 - query key·재시도·2500ms polling·terminal 중단 정책은 history와 같은 공유 모듈을 사용한다.

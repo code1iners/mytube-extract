@@ -7,6 +7,7 @@ import {
   type DownloadDisplayStatus,
   type DownloadResponse,
   VIDEO_QUALITY_OPTIONS,
+  createProgressLabel,
   downloadDraftSchema,
   getDefaultDownloadQuality,
   validateDownloadDraft,
@@ -536,19 +537,6 @@ export function getStatusIconName(status: DownloadDisplayStatus): AppIconName {
   }
 
   return 'queued';
-}
-
-/** 진행률 상태 문구를 만든다. */
-export function createProgressLabel(job: DownloadResponse) {
-  if (job.progress === null) {
-    return '--';
-  }
-
-  if (job.displayStatus === 'queued') {
-    return '대기 중';
-  }
-
-  return `${job.progress}%`;
 }
 
 /** worker health 상태 제목을 만든다. */

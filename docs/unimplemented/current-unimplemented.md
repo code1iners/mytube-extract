@@ -40,13 +40,13 @@
   - `docs/api/current-implementation-fsd.md`
   - `apps/chrome-extension/wxt.config.ts`
 
-## 다중 worker 큐와 세부 진행률 표시
+## 다중 worker 큐와 마무리 단계 진행률 표시
 
 - 상태: 미구현
 - 대상 표면: `apps/worker`, `POST /downloads`, `GET /downloads/:jobId`, `route /video`, `apps/chrome-extension`
-- 현재 상태: `/downloads`는 PostgreSQL job table과 단일 worker FIFO polling을 사용하며 DB 상태는 `queued`, `processing`, `completed`, `failed`까지만 제공한다. 만료된 완료 asset은 API 응답의 `displayStatus: "expired"`로 표시한다.
-- 필요성: 다중 worker 처리량, 긴 변환 작업의 세부 진행률이 필요해질 수 있다.
-- 구현 조건: 다중 worker throughput이 필요해지면 Redis/BullMQ 또는 DB row locking 기반 claim 전략을 검토한다. 진행률 퍼센트는 `yt-dlp` stderr 파싱 안정성 검증 후 별도 도입한다. worker는 현재 실제 extraction subprocess의 일시 실패만 in-process로 한 번 재시도한다. durable queue retry, 사용자별 retry 이력·quota 정책은 인증/계정 범위와 함께 별도 정의한다.
+- 현재 상태: `/downloads`는 PostgreSQL job table과 단일 worker FIFO polling을 사용하며 DB 상태는 `queued`, `processing`, `completed`, `failed`까지만 제공한다. 만료된 완료 asset은 API 응답의 `displayStatus: "expired"`로 표시한다. 원본을 받는 동안의 추출 진행률은 제공하지만, 합치기·변환·업로드는 `마무리 중`으로만 알린다.
+- 필요성: 다중 worker 처리량, 긴 변환·업로드의 세부 진행률이 필요해질 수 있다.
+- 구현 조건: 다중 worker throughput이 필요해지면 Redis/BullMQ 또는 DB row locking 기반 claim 전략을 검토한다. 변환·업로드 진행률은 ffmpeg 출력과 R2 multipart 전송량을 따로 읽어야 한다. worker는 현재 실제 extraction subprocess의 일시 실패만 in-process로 한 번 재시도한다. durable queue retry, 사용자별 retry 이력·quota 정책은 인증/계정 범위와 함께 별도 정의한다.
 - 관련 근거:
   - `apps/worker/src/main.ts`
   - `apps/api/src/downloads/downloads.service.ts`

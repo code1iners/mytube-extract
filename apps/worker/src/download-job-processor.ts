@@ -1,4 +1,5 @@
 import { ExtractionType } from '@mytube-extract/db';
+import { createExtractionProgressSaver } from './extraction-progress-saver';
 import {
   createAssetObjectKey,
   createContentType,
@@ -77,6 +78,8 @@ export type DownloadJobStore = {
   markCompleted: (jobId: string, assetId: string) => Promise<void>;
   /** 요청 제목이 비어 있을 때만 처음 확보한 제목을 저장한다. */
   setRequestTitleIfMissing: (jobId: string, title: string) => Promise<void>;
+  /** 처리 중인 요청의 추출 진행률을 저장한다. 값을 모르면 null이다. */
+  saveProgress: (jobId: string, progress: number | null) => Promise<void>;
   /** 요청을 실패 상태로 전환한다. */
   markFailed: (
     jobId: string,
@@ -99,6 +102,8 @@ export type DownloadJobArtifactInput = {
   job: ClaimedDownloadJob;
   /** yt-dlp format selector. */
   format: string;
+  /** 추출 진행률을 받는다. 처음부터 다시 받기 시작하면 null이다. */
+  onProgress: (progress: number | null) => void;
 };
 
 /** 추출 artifact를 R2에 업로드하는 입력. */
@@ -181,6 +186,9 @@ export async function processDownloadJob(
     const outputPath = await dependencies.download({
       format,
       job,
+      onProgress: createExtractionProgressSaver((progress) =>
+        dependencies.assetStore.saveProgress(job.id, progress),
+      ),
     });
 
     try {

@@ -105,6 +105,8 @@ export type YoutubeClientPolicyInput = {
   }) => void;
   /** client fallback 시작과 성공 직전에 server-safe 진단을 남기는 callback. */
   onFallback?: YoutubeClientFallbackCallback;
+  /** 추출 진행률을 받는 callback. 시도를 새로 시작하면 값을 모르므로 null을 받는다. */
+  onProgress?: (progress: number | null) => void;
 };
 
 /** 정책에서 사용할 같은 client retry 횟수. */
@@ -143,14 +145,18 @@ export async function runYoutubeClientPolicy(
     cleanupOutput: () => cleanupOutput(input.outputPath),
     onFallback: input.onFallback,
     onRetry: input.onRetry,
-    run: ({ signal, sourceUrl, youtubeOptions }) =>
-      run({
+    run: ({ signal, sourceUrl, youtubeOptions }) => {
+      input.onProgress?.(null);
+
+      return run({
         execute: input.execute,
+        onProgress: input.onProgress,
         outputPath: input.outputPath,
         signal,
         sourceUrl,
         youtubeOptions,
-      }),
+      });
+    },
     signal: input.signal,
     sourceUrl: input.sourceUrl,
     wait: input.wait,

@@ -33,6 +33,8 @@ export type DownloadExtractionJobInput = {
   }) => void;
   /** client fallback 시작과 성공을 기록하는 worker callback. */
   onFallback?: YoutubeClientFallbackCallback;
+  /** 추출 진행률을 받는 worker callback. 시도를 새로 시작하면 null을 받는다. */
+  onProgress?: (progress: number | null) => void;
 };
 
 /** 실제 extraction에 성공한 final artifact path를 반환한다. */
@@ -52,6 +54,7 @@ export async function downloadExtractionJob(input: DownloadExtractionJobInput) {
         ),
       execute: input.execute,
       onFallback: input.onFallback,
+      onProgress: input.onProgress,
       onRetry: input.onRetry,
       outputPath,
       run: input.run,

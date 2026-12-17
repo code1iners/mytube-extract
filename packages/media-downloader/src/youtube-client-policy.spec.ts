@@ -359,3 +359,40 @@ test('does not fallback for auth, abort, spawn, or network failures', async () =
     }
   }
 });
+
+test('progress starts over as unknown on a same-client retry and on a client fallback', async () => {
+  /** 정책이 알린 진행률 순서. */
+  const reported: Array<number | null> = [];
+  /** 시도별로 알린 진행률과 실패 분류. */
+  const attempts = [
+    { progress: 60, reason: undefined },
+    { progress: 20, reason: 'client-switch-required' },
+    { progress: 10, reason: undefined },
+  ];
+  /** 지금까지 실행한 시도 수. */
+  let attemptIndex = 0;
+
+  await runYoutubeClientPolicy({
+    cleanupOutput: async () => {},
+    createYoutubeOptions: () => ({}),
+    execute: unusedExecute,
+    onProgress: (progress) => reported.push(progress),
+    outputPath: '/tmp/output.mp4',
+    run: async (input) => {
+      /** 이번에 재현할 시도. */
+      const attempt = attempts[attemptIndex];
+      attemptIndex += 1;
+      input.onProgress?.(attempt.progress);
+
+      if (attemptIndex < attempts.length) {
+        throw Object.assign(new Error('attempt failed'), {
+          diagnostic: { reason: attempt.reason, tool: 'yt-dlp' },
+        });
+      }
+    },
+    sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0',
+    wait: async () => {},
+  });
+
+  assert.deepEqual(reported, [null, 60, null, 20, null, 10]);
+});

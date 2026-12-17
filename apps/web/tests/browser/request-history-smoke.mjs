@@ -1543,15 +1543,23 @@ async function verifyVideoActualProgress() {
     await page.getByRole('heading', { name: '작업 대기 중입니다', exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar').count(), 0);
     status = 'processing';
-    progress = 50;
     await page.getByRole('heading', { name: '파일을 추출 중입니다', exact: true }).waitFor();
+    // 받은 양을 아직 모르는 처리 중에는 막대도 숫자도 만들지 않는다.
+    assert.equal(await page.getByRole('progressbar').count(), 0);
+    assert.equal(await page.getByText(/\d+%/).count(), 0);
+    progress = 50;
+    await page.getByText('50%', { exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar', { name: '진행률' }).getAttribute('value'), '50');
     await waitForCondition(async () => statusCalls >= 8, 25_000);
     assert.equal(healthCalls, 2);
     assert.equal(await page.getByRole('heading', { name: '파일을 추출 중입니다', exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: '서비스 상태 다시 확인' }).count(), 0);
-    status = 'completed';
+    // 다 받은 뒤의 변환·업로드 구간은 100% 대신 마무리 중으로 알린다.
     progress = 100;
+    await page.getByText('마무리 중', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('progressbar', { name: '진행률' }).getAttribute('value'), '100');
+    assert.equal(await page.getByText('100%', { exact: true }).count(), 0);
+    status = 'completed';
     await page.getByRole('link', { name: '다운로드', exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar').count(), 0);
     assert.equal(await page.getByText('100%', { exact: true }).count(), 0);

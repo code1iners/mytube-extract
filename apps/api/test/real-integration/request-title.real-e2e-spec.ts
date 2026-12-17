@@ -11,6 +11,7 @@ import {
   processDownloadJob,
   type DownloadJobProcessorDependencies,
 } from '../../../worker/src/download-job-processor';
+import { saveExtractionProgress } from '../../../worker/src/extraction-progress-store';
 import { saveRequestTitleIfMissing } from '../../../worker/src/request-title-store';
 
 /** 실제 PostgreSQL과 재사용 결과물의 요청 제목 보존을 검증하는 스위트. */
@@ -493,6 +494,48 @@ describe('실제 DB 요청 제목 보존 통합 (PostgreSQL 필요)', () => {
     }
   });
 
+  it('exposes stored progress while processing and ignores a save after completion', async () => {
+    /** 이 시나리오의 YouTube ID. */
+    const videoId = `${runVideoId.slice(0, 9)}P9`;
+    /** 실제 DB에 연결된 테스트 대상 service. */
+    const service = createDownloadsService(prisma!);
+    /** 아직 진행률을 모르는 처리 중 요청. */
+    const job = await prisma!.extractionJob.create({
+      data: {
+        quality: '192',
+        status: ExtractionJobStatus.processing,
+        type: ExtractionType.audio,
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+        videoId,
+      },
+    });
+
+    try {
+      await expect(service.get(job.id)).resolves.toMatchObject({
+        progress: null,
+      });
+
+      await saveExtractionProgress(prisma!, job.id, 42);
+      await expect(service.get(job.id)).resolves.toMatchObject({
+        progress: 42,
+      });
+
+      await prisma!.extractionJob.update({
+        data: { status: ExtractionJobStatus.completed },
+        where: { id: job.id },
+      });
+      await saveExtractionProgress(prisma!, job.id, 99);
+      await expect(
+        prisma!.extractionJob.findUnique({
+          select: { progress: true },
+          where: { id: job.id },
+        }),
+      ).resolves.toEqual({ progress: 42 });
+    } finally {
+      await prisma!.extractionJob.delete({ where: { id: job.id } });
+    }
+  });
+
   it('keeps the first stored title across concurrent and repeated saves', async () => {
     /** 조건부 제목 저장 경쟁을 확인할 테스트 job의 YouTube ID. */
     const videoId = `${runVideoId.slice(0, 9)}F6`;
@@ -587,6 +630,9 @@ function createDatabaseProcessorDependencies(
         },
         where: { id: jobId },
       });
+    },
+    saveProgress: async (jobId, progress) => {
+      await saveExtractionProgress(prisma, jobId, progress);
     },
     setRequestTitleIfMissing: async (jobId, title) => {
       await saveRequestTitleIfMissing(prisma, jobId, title);

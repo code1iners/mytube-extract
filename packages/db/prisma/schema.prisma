@@ -40,6 +40,7 @@ model ExtractionJob {
   startedAt   DateTime?
   errorCode   String?
   errorDetail String?
+  progress    Int?
   assetId     String?             @db.Uuid
   asset       ExtractedAsset?     @relation(fields: [assetId], references: [id], onDelete: SetNull)
   createdAt   DateTime            @default(now())

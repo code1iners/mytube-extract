@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SubtitleDisplayStatus } from '../subtitle-request/subtitle-request';
 
 /** MyTube Extract 다운로드 형식. */
 export type DownloadMode = 'audio' | 'video';
@@ -55,7 +56,7 @@ export type DownloadResponse = {
   status: DownloadJobStatus;
   /** asset 만료까지 반영한 표시 상태. */
   displayStatus: DownloadDisplayStatus;
-  /** 상태 기반 진행률. */
+  /** 추출 진행률(0~100 정수). 처리 중 null은 모름, 100은 다 받고 마무리 중을 뜻한다. */
   progress: number | null;
   /** 추출 형식. */
   type: DownloadMode;
@@ -101,7 +102,7 @@ export const downloadResponseSchema = z.object({
   jobId: z.string(),
   /** 사용자 표시 메시지. */
   message: z.string(),
-  /** 상태 기반 진행률. */
+  /** 추출 진행률. 모르면 null이다. */
   progress: z.number().nullable(),
   /** 선택 품질. */
   quality: z.enum(['128', '192', '320', '360', '720', '1080']),
@@ -198,6 +199,25 @@ export function validateDownloadDraft(
     kind: 'ready',
     message: '추출 요청을 보낼 수 있습니다.',
   };
+}
+
+/** 추출 진행률 문구를 만든다. 값을 모르면 숫자를 만들지 않고 null을 돌려준다. */
+export function createProgressLabel(job: {
+  /** 화면 표시 상태. 요청 내역은 자막 작업의 상태도 넘긴다. */
+  displayStatus: DownloadDisplayStatus | SubtitleDisplayStatus;
+  /** 서버가 확인한 진행률. */
+  progress: number | null;
+}) {
+  if (job.progress === null) {
+    return null;
+  }
+
+  // 다 받은 뒤에도 합치기·변환·업로드가 남아 있어 100%로 멈춘 것처럼 보이지 않게 한다.
+  if (job.displayStatus === 'processing' && job.progress === 100) {
+    return '마무리 중';
+  }
+
+  return `${job.progress}%`;
 }
 
 /** terminal 상태인지 확인한다. */

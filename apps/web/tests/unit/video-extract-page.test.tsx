@@ -224,12 +224,14 @@ describe('video extract page', () => {
     expect(resultMarkup).not.toMatch(/(?:class="| )download-button(?: |")/);
   });
 
-  it('shows actual progress without a decorative step trail', () => {
+  it.each([
+    ['50%', 50],
+    ['마무리 중', 100],
+  ])('shows %s as actual progress without a decorative step trail', (progressLabel, progress) => {
     videoExtractLogic.mockReturnValue({
       createdTime: '오전 10:00',
       draft: { mode: 'audio', quality: '320', sourceUrl: '' },
-      filledProgressCells: 5,
-      progressLabel: '50%',
+      progressLabel,
       qualityOptions: [],
       statusIconName: 'processing',
       statusJob: {
@@ -239,7 +241,7 @@ describe('video extract page', () => {
         errorCode: null,
         jobId: '4f8f82b3-cf37-4e31-9d56-d27eb526a922',
         message: '파일을 추출 중입니다.',
-        progress: 50,
+        progress,
         quality: '320',
         retentionDays: 7,
         sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -260,8 +262,11 @@ describe('video extract page', () => {
     const markup = renderToStaticMarkup(<VideoExtractPage />);
 
     expect(markup).not.toContain('aria-current="step"');
-    expect(markup).toContain('<progress aria-label="진행률" max="100" value="50"');
-    expect(markup).toContain('50%');
+    expect(markup).toContain(
+      `<progress aria-label="진행률" aria-valuetext="${progressLabel}" max="100" value="${progress}"`,
+    );
+    expect(markup).toContain(`>${progressLabel}</p>`);
+    expect(markup).not.toContain('100%');
   });
 
   it('renders the completed job download URL in the in-place result panel', () => {
