@@ -459,7 +459,7 @@ describe('SubtitlesService', () => {
       status: SubtitleJobStatus.completed,
       whisperModel: 'base_en',
     });
-    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce(stream);
+    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce({ stream });
 
     await expect(service.getFile('job-1')).resolves.toMatchObject({
       contentDisposition:

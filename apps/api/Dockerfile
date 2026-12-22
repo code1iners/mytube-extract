@@ -1,12 +1,15 @@
 ARG NODE_IMAGE=node:22.22.3-bookworm-slim
 ARG YT_DLP_VERSION=2026.08.19
-ARG YOUTUBE_DL_HOST=https://api.github.com/repos/yt-dlp/yt-dlp/releases/tags/${YT_DLP_VERSION}
 ARG FFMPEG_VERSION=7:5.1.9-0+deb12u1
 ARG EXPECTED_FFMPEG_VERSION=5.1.9
 
 FROM ${NODE_IMAGE} AS build
 
+ARG YT_DLP_VERSION
+
 ENV COREPACK_HOME=/usr/local/share/corepack
+# youtube-dl-exec의 설치 스크립트는 GitHub API를 호출해 호출 한도에 걸리면 빌드가 실패한다.
+ENV YOUTUBE_DL_SKIP_DOWNLOAD=true
 
 WORKDIR /app
 
@@ -27,15 +30,16 @@ COPY apps/web/package.json ./apps/web/package.json
 COPY apps/worker/package.json ./apps/worker/package.json
 COPY packages/db/package.json ./packages/db/package.json
 COPY packages/media-downloader/package.json ./packages/media-downloader/package.json
-ARG YOUTUBE_DL_HOST
-RUN YOUTUBE_DL_HOST=${YOUTUBE_DL_HOST} pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm install --frozen-lockfile --ignore-scripts
 
 COPY . .
-RUN YOUTUBE_DL_HOST=${YOUTUBE_DL_HOST} pnpm rebuild --pending
+RUN pnpm rebuild --pending
 RUN pnpm --filter @mytube-extract/db run build
 RUN pnpm --filter @mytube-extract/media-downloader run build
 RUN pnpm --filter api run build && test -f apps/api/dist/main.js
 RUN pnpm --filter api deploy --prod --legacy /prod/api
+ADD --chmod=755 https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp /tmp/yt-dlp
+RUN install -D -m 755 /tmp/yt-dlp "$(readlink -f /prod/api/node_modules/youtube-dl-exec)/bin/yt-dlp"
 
 FROM ${NODE_IMAGE} AS production
 

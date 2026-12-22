@@ -5,6 +5,17 @@ import { DownloadQuality } from './downloads.types';
 /** YouTube video ID 형식. */
 const YOUTUBE_VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/;
 
+/** 영상 주소를 받는 YouTube host 목록. */
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+]);
+
+/** 경로에 video ID가 들어가는 주소 형식. */
+const YOUTUBE_ID_PATH_PATTERN = /^\/(?:shorts|live)\//;
+
 /** audio 품질 선택지. */
 const AUDIO_QUALITIES = new Set<DownloadQuality>(['128', '192', '320']);
 
@@ -33,12 +44,12 @@ export function parseYoutubeVideoId(inputUrl: string | undefined) {
       return validateVideoId(url.pathname.split('/').filter(Boolean)[0] ?? '');
     }
 
-    if (hostname === 'youtube.com' || hostname === 'www.youtube.com') {
+    if (YOUTUBE_HOSTS.has(hostname)) {
       if (url.pathname === '/watch') {
         return validateVideoId(url.searchParams.get('v') ?? '');
       }
 
-      if (url.pathname.startsWith('/shorts/')) {
+      if (YOUTUBE_ID_PATH_PATTERN.test(url.pathname)) {
         return validateVideoId(
           url.pathname.split('/').filter(Boolean)[1] ?? '',
         );

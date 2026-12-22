@@ -54,6 +54,16 @@ describe('download request', () => {
     expect(validation.kind).toBe('ready');
   });
 
+  it.each([
+    'https://www.youtube.com/live/dQw4w9WgXcQ?si=share',
+    'https://m.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=share',
+  ])('accepts %s', (sourceUrl) => {
+    expect(validateDownloadDraft({ ...baseDraft, sourceUrl }).kind).toBe(
+      'ready',
+    );
+  });
+
   it('uses explicit maximum quality defaults instead of a default option', () => {
     /** 화면에 노출되는 audio 품질 값. */
     const audioQualities = AUDIO_QUALITY_OPTIONS.map((option) => option.value);

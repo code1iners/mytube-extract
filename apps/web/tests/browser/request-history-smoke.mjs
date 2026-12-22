@@ -63,6 +63,7 @@ try {
   await run('request routes do not restore stored jobs', verifyRequestRoutesDoNotRestore);
   await run('video missing download recovers through its receipt', verifyVideoMissingDownload);
   await run('video actual progress stops readiness after acceptance', verifyVideoActualProgress);
+  await run('video next request starts while the first keeps running', verifyVideoNextRequestWhileProcessing);
   await run('video minimal readiness keeps editable input', verifyVideoMinimalReadiness);
   await run('request routes expose worker readiness and guarded refresh', verifyRequestReadinessStatus);
   await run('readiness checks keep request controls in place', verifyReadinessLayoutStability);
@@ -1563,6 +1564,51 @@ async function verifyVideoActualProgress() {
     await page.getByRole('link', { name: '다운로드', exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar').count(), 0);
     assert.equal(await page.getByText('100%', { exact: true }).count(), 0);
+    assertNoRuntimeErrors();
+  } finally {
+    await context.close();
+  }
+}
+
+/** 처리 중에 다음 영상을 요청해도 앞선 작업이 내역에서 이어지는지 검증한다. */
+async function verifyVideoNextRequestWhileProcessing() {
+  /** 두 작업을 차례로 접수할 독립 context. */
+  const context = await createContext({ viewport: { width: 390, height: 844 } });
+  const { page, assertNoRuntimeErrors } = await createPage(context);
+  /** 접수된 생성 요청 조건. */
+  const requests = [];
+  try {
+    await routeApi(page, async ({ request, route, url }) => {
+      if (url.pathname === '/health') return fulfillJson(route, healthResponse());
+      if (url.pathname === '/downloads' && request.method() === 'POST') {
+        requests.push(request.postDataJSON());
+        return fulfillJson(route, videoJob(requests.length === 1 ? VIDEO_ID : VIDEO_OTHER_ID, 'processing'));
+      }
+      if (url.pathname === `/downloads/${VIDEO_ID}`) return fulfillJson(route, videoJob(VIDEO_ID, 'processing', { title: '첫 영상' }));
+      if (url.pathname === `/downloads/${VIDEO_OTHER_ID}`) return fulfillJson(route, videoJob(VIDEO_OTHER_ID, 'processing', { title: '다음 영상' }));
+      return fulfillJson(route, {}, 404);
+    });
+    await page.goto(`${staticServer.origin}/video`);
+    /** 두 요청이 함께 쓰는 주소 입력과 제출 버튼. */
+    const sourceUrl = page.getByRole('textbox', { name: 'YouTube URL', exact: true });
+    const submit = page.getByRole('button', { name: '추출 요청', exact: true });
+    await sourceUrl.fill('https://youtu.be/abc123_DEF0');
+    await page.getByRole('radio', { name: '192 kbps', exact: true }).check();
+    await waitForEnabled(submit);
+    await submit.click();
+    await page.getByRole('heading', { name: '파일을 추출 중입니다', exact: true }).waitFor();
+    await page.getByRole('button', { name: '새 요청', exact: true }).click();
+    assert.equal(await sourceUrl.inputValue(), '');
+    assert.equal(await page.getByRole('radio', { name: '192 kbps', exact: true }).isChecked(), true);
+    await waitForCondition(() => sourceUrl.evaluate((element) => element === document.activeElement));
+    await sourceUrl.fill('https://youtu.be/another_DEF');
+    await waitForEnabled(submit);
+    await submit.click();
+    await page.getByRole('heading', { name: '파일을 추출 중입니다', exact: true }).waitFor();
+    assert.deepEqual(requests.map((request) => request.url), ['https://youtu.be/abc123_DEF0', 'https://youtu.be/another_DEF']);
+    await page.getByRole('link', { name: '요청 내역', exact: true }).click();
+    await page.getByRole('heading', { name: '첫 영상', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '다음 영상', exact: true }).waitFor();
     assertNoRuntimeErrors();
   } finally {
     await context.close();

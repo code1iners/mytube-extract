@@ -1,10 +1,10 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
-import { ROUTE_PATHS } from '../constants/route-paths.constant';
 import { AppSidebar } from './app-sidebar';
 import { AppHero } from './app-hero';
 import { BottomTabBar } from './bottom-tab-bar';
 import { NavigationProvider } from './navigation-context';
+import { createDocumentTitle } from '../utils/document-title.util';
 import {
   applyTheme,
   getThemePreference,
@@ -20,17 +20,6 @@ export const APP_SHELL_CLASS_NAME =
 /** 모든 Web route가 공유하는 본문 workspace의 Tailwind layout className. */
 export const WORKSPACE_CLASS_NAME =
   'workspace mx-auto grid min-w-0 content-start w-full max-w-[var(--layout-content-max-width)] gap-mytube-16 max-[821px]:gap-[14px] min-[821px]:gap-[var(--layout-route-top-gap)]';
-
-/** 문서 제목에 붙이는 서비스 이름. */
-const DOCUMENT_TITLE_SUFFIX = 'MyTube Extract';
-
-/** route별 문서 제목. 탭 목록·방문 기록·스크린리더가 화면을 구분하는 근거다. */
-const ROUTE_DOCUMENT_TITLES: Record<string, string> = {
-  [ROUTE_PATHS.video]: '영상 추출',
-  [ROUTE_PATHS.subtitles]: '자막 추출',
-  [ROUTE_PATHS.history]: '요청 내역',
-  [ROUTE_PATHS.settings]: '설정',
-};
 
 /** 모든 web route가 공유하는 화면 레이아웃. */
 export function AppLayout() {
@@ -49,12 +38,7 @@ export function AppLayout() {
 
   useEffect(
     function synchronizeDocumentTitle() {
-      /** 현재 route의 화면 이름. redirect 중인 경로에는 없다. */
-      const routeTitle = ROUTE_DOCUMENT_TITLES[pathname];
-
-      document.title = routeTitle
-        ? `${routeTitle} · ${DOCUMENT_TITLE_SUFFIX}`
-        : DOCUMENT_TITLE_SUFFIX;
+      document.title = createDocumentTitle(pathname);
     },
     [pathname],
   );

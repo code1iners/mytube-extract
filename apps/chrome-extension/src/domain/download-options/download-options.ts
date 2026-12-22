@@ -103,6 +103,12 @@ const YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 /** 허용하는 YouTube host 목록. */
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com']);
 
+/** 모바일·Music host 목록. API에는 www.youtube.com 주소로 바꿔 보낸다. */
+const YOUTUBE_ALTERNATE_HOSTS = new Set(['m.youtube.com', 'music.youtube.com']);
+
+/** 경로에 video ID가 들어가는 주소 형식. */
+const YOUTUBE_ID_PATH_PATTERN = /^\/(?:shorts|live)\//;
+
 /** YouTube short URL host 목록. */
 const YOUTUBE_SHORT_HOSTS = new Set(['youtu.be', 'www.youtu.be']);
 
@@ -171,7 +177,11 @@ function getYoutubeVideoId(url: URL): string {
     return '';
   }
 
-  if (YOUTUBE_HOSTS.has(url.hostname) && url.pathname === '/watch') {
+  /** 영상 주소를 받는 YouTube host인지 여부. */
+  const isYoutubeHost =
+    YOUTUBE_HOSTS.has(url.hostname) || YOUTUBE_ALTERNATE_HOSTS.has(url.hostname);
+
+  if (isYoutubeHost && url.pathname === '/watch') {
     /** YouTube watch URL video ID. */
     const videoId = url.searchParams.get('v') ?? '';
 
@@ -185,8 +195,8 @@ function getYoutubeVideoId(url: URL): string {
     return YOUTUBE_VIDEO_ID_PATTERN.test(videoId) ? videoId : '';
   }
 
-  if (YOUTUBE_HOSTS.has(url.hostname) && url.pathname.startsWith('/shorts/')) {
-    /** YouTube Shorts path video ID. */
+  if (isYoutubeHost && YOUTUBE_ID_PATH_PATTERN.test(url.pathname)) {
+    /** YouTube Shorts·Live path video ID. */
     const videoId = url.pathname.split('/').filter(Boolean)[1] ?? '';
 
     return YOUTUBE_VIDEO_ID_PATTERN.test(videoId) ? videoId : '';

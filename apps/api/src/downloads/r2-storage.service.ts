@@ -198,8 +198,10 @@ export class R2StorageService {
     };
   }
 
-  /** R2 object를 HTTP 응답으로 pipe할 수 있는 stream으로 읽는다. */
-  async getObjectStream(objectKey: string) {
+  /** R2 object를 HTTP 응답으로 pipe할 수 있는 stream과 크기로 읽는다. 크기를 모르면 비운다. */
+  async getObjectStream(
+    objectKey: string,
+  ): Promise<{ contentLength?: number; stream: Readable }> {
     /** R2 설정. */
     const config = this.getConfig();
     try {
@@ -216,7 +218,7 @@ export class R2StorageService {
       }
 
       if (output.Body instanceof Readable) {
-        return output.Body;
+        return { contentLength: output.ContentLength, stream: output.Body };
       }
 
       /** 브라우저/Node fetch body 형태를 안전하게 Buffer stream으로 변환한다. */
@@ -225,9 +227,12 @@ export class R2StorageService {
       };
 
       if (typeof transformableBody.transformToByteArray === 'function') {
-        return Readable.from(
-          Buffer.from(await transformableBody.transformToByteArray()),
-        );
+        return {
+          contentLength: output.ContentLength,
+          stream: Readable.from(
+            Buffer.from(await transformableBody.transformToByteArray()),
+          ),
+        };
       }
 
       throw new InternalServerErrorException(
@@ -238,7 +243,7 @@ export class R2StorageService {
         throw error;
       }
 
-      return this.getPublicObjectStream(config, objectKey);
+      return { stream: await this.getPublicObjectStream(config, objectKey) };
     }
   }
 

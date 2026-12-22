@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `jobId` | yes | `ExtractionJob.id` |
 
-- success response: R2 asset stream. `Content-Type`은 `audio/mpeg` 또는 `video/mp4`, `Content-Disposition`은 attachment.
+- success response: R2 asset stream. `Content-Type`은 `audio/mpeg` 또는 `video/mp4`, `Content-Disposition`은 attachment, `Content-Length`는 R2가 알려 준 파일 크기(모르면 생략).
 - error response:
   - unknown job: `404`
   - non-completed or failed job: `404`

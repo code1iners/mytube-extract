@@ -102,6 +102,7 @@ describe('DownloadsController', () => {
     downloadsServiceMock.getFile.mockResolvedValueOnce({
       contentDisposition:
         'attachment; filename="audio-192.mp3"; filename*=UTF-8\'\'audio-192.mp3',
+      contentLength: 1024,
       contentType: 'audio/mpeg',
       stream: {
         pipe: jest.fn(),
@@ -112,7 +113,7 @@ describe('DownloadsController', () => {
     const response = await controller.getDownloadFile('job-1');
 
     expect(downloadsServiceMock.getFile).toHaveBeenCalledWith('job-1');
-    expect(response).toBeDefined();
+    expect(response.getHeaders().length).toBe(1024);
   });
 
   it('returns 404 for unknown jobs', async () => {

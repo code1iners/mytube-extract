@@ -39,7 +39,7 @@ curl http://localhost:5011/health
 
 **성공 응답:**
 ```json
-{"status":"ok"}
+{"ok":true,"worker":{"available":true}}
 ```
 
 ### 3. 실시간 로그 확인

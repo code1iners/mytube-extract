@@ -15,7 +15,8 @@ API_HOST="localhost"
 CONTAINER_NAME="mytube-extract-api"
 CLOUDFLARED_CONTAINER_NAME="mytube-extract-cloudflared"
 # docker ps에서 포트 정보 추출 (예: 0.0.0.0:5012->5011/tcp)
-API_PORT=$(docker port ${CONTAINER_NAME} 5011/tcp 2>/dev/null | cut -d: -f2 || echo "5012")
+API_PORT=$(docker port ${CONTAINER_NAME} 5011/tcp 2>/dev/null | head -1 | cut -d: -f2)
+API_PORT=${API_PORT:-5011}
 API_HEALTH_ENDPOINT="http://${API_HOST}:${API_PORT}/health"
 TUNNEL_DOMAIN="mytube-extract-api.codeliners.cc"
 TUNNEL_HEALTH_ENDPOINT="https://${TUNNEL_DOMAIN}/health"

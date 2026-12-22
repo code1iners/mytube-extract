@@ -159,7 +159,7 @@ export type RequestLifecycleActions<TRequest> = {
   cancel?: () => boolean;
   /** 요청 phase에서 제공하는 readiness 재확인 action. */
   retryReadiness?: () => void;
-  /** result·error phase에서 제공하는 route-local reset action. */
+  /** 접수된 뒤의 processing·result·error phase에서 제공하는 route-local reset action. */
   reset?: () => void;
   /** 현재 요청 오류와 보조 안내를 지운다. */
   clearRequestError: () => void;
@@ -734,7 +734,7 @@ export function useExtractionRequestLifecycle<
     [cancelledMessage, setNavigationLocked, updateState],
   );
 
-  /** result·error 뒤 route-local request 화면으로 돌아간다. */
+  /** route-local request 화면으로 돌아간다. 이미 접수된 서버 작업은 취소하지 않는다. */
   const resetRequest = useCallback(
     function resetRequest() {
       /** 취소할 현재 접수 시도. */
@@ -966,7 +966,9 @@ export function useExtractionRequestLifecycle<
     cancel: phase === 'accepting' ? cancelRequest : undefined,
     clearRequestError,
     reset:
-      phase === 'result' || phase === 'error' ? resetRequest : undefined,
+      phase === 'processing' || phase === 'result' || phase === 'error'
+        ? resetRequest
+        : undefined,
     retryReadiness: canRetryReadiness ? retryReadiness : undefined,
     submit: canSubmit ? submitRequest : undefined,
   };
