@@ -3,6 +3,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/app';
 import { ErrorBoundary } from './app/components/error-boundary';
+import { reloadOnStaleChunk } from './app/utils/stale-chunk-reload.util';
 import { applyTheme, getThemePreference } from './app/utils/theme-preference.util';
 import './styles/global.css';
 
@@ -14,6 +15,8 @@ const rootElement = document.querySelector('#root');
 
 // 첫 paint 전에 문서 token을 맞춰 theme 전환 깜빡임을 피한다.
 applyTheme(getThemePreference());
+
+window.addEventListener('vite:preloadError', reloadOnStaleChunk);
 
 if (!rootElement) {
   throw new Error('Root element was not found.');
