@@ -346,7 +346,7 @@ Web 헤더는 workspace에 직접 놓는 flat row로 사용한다. 외곽 카드
 ## 브랜드 마크
 
 - 서비스 로고 아이콘: Nintendo red(`#e60012`) 배경 rounded square(radius `112/512`) 위에 흰색 추출(다운로드 화살표) 글리프. YouTube 로고(빨간 라운드 사각형 + 흰 재생 삼각형)와 혼동되지 않도록 재생 삼각형 대신 추출 화살표 모양을 사용했다.
-- 원본: `apps/web/public/mytube-extract-icon.svg` — Web favicon·PWA manifest 아이콘, Chrome 확장 `icon-16/48/128.png`가 모두 이 SVG에서 생성된다.
+- 원본: `apps/web/public/mytube-extract-icon.svg` — Web favicon·PWA manifest 아이콘, iOS 홈 화면용 `apple-touch-icon.png`(180px, 모서리는 iOS가 둥글린다), Chrome 확장 `icon-16/48/128.png`가 모두 이 SVG에서 생성된다.
 - 헤더의 `AppMark`(outline 사각형 + accent) 컴포넌트는 앱 내부 UI 전용 마크로 유지하고, 파비콘·확장 아이콘 같은 작은 정사각형 자산은 위 solid 버전을 쓴다.
 
 ## 조사 출처
