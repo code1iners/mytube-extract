@@ -6,17 +6,12 @@ import {
   PRODUCTION_WEB_ORIGIN,
   createCorsOptions,
 } from './../src/cors-options';
-import { MEDIA_DOWNLOADER } from './../src/media/media-downloader.port';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 describe('MyTubeExtract API (e2e)', () => {
   let app: INestApplication;
   /** e2e job 저장소. */
   let jobs: Map<string, Record<string, unknown>>;
-  /** e2e mock downloader. */
-  const downloaderMock = {
-    download: jest.fn(),
-  };
   /** e2e Prisma mock. */
   const prismaMock = {
     $connect: jest.fn(),
@@ -39,8 +34,6 @@ describe('MyTubeExtract API (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(MEDIA_DOWNLOADER)
-      .useValue(downloaderMock)
       .overrideProvider(PrismaService)
       .useValue(prismaMock)
       .compile();
@@ -53,7 +46,6 @@ describe('MyTubeExtract API (e2e)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jobs = new Map();
-    downloaderMock.download.mockResolvedValue(undefined);
     prismaMock.extractedAsset.findFirst.mockResolvedValue(null);
     prismaMock.workerHeartbeat.findUnique.mockResolvedValue({
       lastSeenAt: new Date(),
@@ -134,41 +126,15 @@ describe('MyTubeExtract API (e2e)', () => {
     expect(response.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  it('/video rejects invalid urls before starting a download', () => {
-    return request(app.getHttpServer())
-      .get('/video')
-      .query({ url: 'not-a-url' })
-      .expect(400);
-  });
-
-  it('/video rejects invalid filenames before starting a download', () => {
-    return request(app.getHttpServer())
-      .get('/video/abc123_DEF0')
-      .query({ filename: '../secret' })
-      .expect(400);
-  });
-
-  it('/video rejects invalid resolutions before starting a download', () => {
-    return request(app.getHttpServer())
-      .get('/video/abc123_DEF0')
-      .query({ resolution: '1.5' })
-      .expect(400);
-  });
-
-  it('/video rejects invalid YouTube ids before starting a download', () => {
-    return request(app.getHttpServer()).get('/video/short').expect(400);
-  });
-
-  it('/audio rejects missing urls before starting a download', () => {
-    return request(app.getHttpServer()).get('/audio').expect(400);
-  });
-
-  it('/audio rejects invalid bitrates before starting a download', () => {
-    return request(app.getHttpServer())
-      .get('/audio/abc123_DEF0')
-      .query({ bitrate: '0' })
-      .expect(400);
-  });
+  it.each(['/video', '/video/abc123_DEF0', '/audio', '/audio/abc123_DEF0'])(
+    '%s no longer starts a direct extraction',
+    (path) => {
+      return request(app.getHttpServer())
+        .get(path)
+        .query({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+        .expect(404);
+    },
+  );
 
   it('/downloads creates a URL based audio job without exposing file paths', async () => {
     /** 다운로드 job 생성 응답. */

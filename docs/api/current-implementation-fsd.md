@@ -25,18 +25,11 @@
 - `docs/server/endpoints/get-subtitles-jobs-job-id.md`
 - `docs/server/endpoints/get-subtitles-jobs-job-id-file.md`
 
-### Direct Download Compatibility
-
-- `docs/server/endpoints/get-audio.md`
-- `docs/server/endpoints/get-audio-id.md`
-- `docs/server/endpoints/get-video.md`
-- `docs/server/endpoints/get-video-id.md`
-
 ## 공통 실행 환경
 
 - Runtime: NestJS 11, `apps/api/Dockerfile` 기준 Node.js `22.22.3-bookworm-slim`
-- Media 처리: `youtube-dl-exec` `3.1.8`, `yt-dlp` `2026.12.12`
-- API/worker 오디오·비디오 병합 및 추출 의존성: Debian bookworm ffmpeg `7:5.1.9-0+deb12u1`, 실행 경로 `/usr/bin/ffmpeg`
+- Media 처리(worker 전용): `youtube-dl-exec` `3.1.8`, `yt-dlp` `2026.12.12`
+- worker 오디오·비디오 병합 및 추출 의존성: Debian bookworm ffmpeg `7:5.1.9-0+deb12u1`, 실행 경로 `/usr/bin/ffmpeg`
 - `yt-dlp` 실행 의존성: Debian bookworm `python3`
 - 기본 포트: `PORT` 환경 변수가 없으면 `5011`
 - 환경 파일: `.env.{NODE_ENV}`, `.env` 순서로 로드
@@ -63,25 +56,22 @@
 - `WHISPER_MODEL_SMALL_EN_PATH`: `small_en` 선택 시 worker가 사용할 `small.en` model 파일 경로. `WHISPER_MODEL_BASE_EN_PATH`와 동일하게 worker 기동 preflight 대상이다.
 - `WHISPER_THREADS`: `whisper.cpp` 실행 thread 수. 설정하지 않으면 4
 - `WHISPER_LANGUAGE`: 자막 생성 언어. CTA 1 기본값은 `en`
-- `MEDIA_DOWNLOAD_TIMEOUT_MS`: 호환용 직접 다운로드 생성 작업 timeout
-- `MEDIA_DOWNLOAD_CONCURRENCY`: 호환용 직접 다운로드 동시 생성 수 제한
-- `EXPECTED_NODE_MAJOR`, `EXPECTED_YT_DLP_VERSION`, `EXPECTED_FFMPEG_LOCATION`, `EXPECTED_FFMPEG_VERSION`: `pnpm --filter api run verify:runtime` 실행 시 런타임 의존성 기대값
+- `EXPECTED_NODE_MAJOR`, `EXPECTED_YT_DLP_VERSION`, `EXPECTED_FFMPEG_LOCATION`, `EXPECTED_FFMPEG_VERSION`: `verify:runtime` 실행 시 런타임 의존성 기대값. API는 `EXPECTED_NODE_MAJOR`만 쓰고 나머지는 worker가 쓴다
 
 ## 구현 구조
 
 - NestJS API 서버는 `apps/api` 패키지가 소유한다.
 - Web 앱은 `apps/web` 패키지가 소유하며 `/downloads`, `/subtitles/*`, `/health`를 소비한다.
-- Chrome 확장 프로그램은 `apps/chrome-extension` 패키지가 소유하며 호환용 `/audio`, `/video`, `/health`를 소비한다.
+- Chrome 확장 프로그램은 `apps/chrome-extension` 패키지가 소유하며 `/downloads`, `/health`를 소비한다.
 - Worker는 `apps/worker` 패키지가 소유하며 queued 다운로드 job과 자막 job을 FIFO로 처리한다.
 - DB schema와 Prisma client는 `packages/db`가 소유한다.
 
 ## 다운로드 처리 구조
 
 - Controller는 query/path/body 입력을 request object 또는 service input으로 넘긴다.
-- Audio/Video service는 포맷 selector, MIME type, 확장자를 결정한다.
-- 공통 media lifecycle은 요청 단위 임시 디렉터리 생성, output path 계산, downloader 실행, cleanup handle 생성을 담당한다.
+- API는 영상을 직접 추출하지 않는다. 추출은 모두 worker가 처리한다.
 - Downloads service는 job row 생성/조회, reusable asset 확인, query-free canonical YouTube URL 저장, R2 attachment 응답 준비를 담당한다.
-- `packages/media-downloader`는 yt-dlp 단일 subprocess 실행, 기본 client 우선과 allowlist 기반 `web_embedded` fallback 정책, exit/signal/tail diagnostic, output non-empty 검증, redaction을 공통으로 담당한다. API compatibility downloader와 worker extraction은 같은 정책을 호출한다.
+- `packages/media-downloader`는 yt-dlp 단일 subprocess 실행, 기본 client 우선과 allowlist 기반 `web_embedded` fallback 정책, exit/signal/tail diagnostic, output non-empty 검증, redaction을 공통으로 담당한다.
 - Worker는 queued job claim, yt-dlp 실행, R2 upload, asset row upsert, completed/failed 상태 전환을 담당한다. 기본 client의 일반 transient 실패는 같은 work directory·partial state로 한 번 재시도하고, client 전환 대상 오류에서는 같은 client 재시도 없이 `web_embedded`를 한 번 시도한다.
 - 추출 진행률은 `packages/media-downloader`가 yt-dlp stdout의 전용 줄에서 계산한다. 다운로드 전에 받은 트랙별 크기 계획으로 비디오·오디오 트랙을 합산하고, 모든 트랙을 다 받았을 때만 `100`을 알린다. 전용 줄은 실패 진단 tail에서 뺀다.
 - Worker는 진행률이 바뀌고 마지막 저장에서 2초가 지났을 때 `ExtractionJob.progress`에 저장한다. `100`과 새 시도의 `null`은 바로 저장한다. 저장 실패는 server log에만 남기고 추출은 계속한다.
@@ -105,7 +95,8 @@
 - `pnpm --filter api run test`
 - `pnpm --filter @mytube-extract/db run build`
 - `pnpm --filter api run test:e2e`
-- `pnpm --filter api run test:e2e:real` (mock 없이 실제 yt-dlp로 고정 테스트 영상을 다운로드하고 실제 데이터베이스까지 확인하는 real 통합 테스트. `.husky/pre-push`는 이 중 YouTube 검사만 `test:e2e:media`로 실행한다)
+- `pnpm --filter api run test:e2e:real` (테스트 전용 데이터베이스로 요청 제목 보존을 확인한다)
+- `pnpm --filter worker run test:youtube:real` (worker 코드로 고정 테스트 영상을 실제로 받는다. `.husky/pre-push`가 실행한다)
 - `pnpm --filter api run verify:runtime`
 - `pnpm --filter worker run verify:runtime`
 - `pnpm --filter worker run test`

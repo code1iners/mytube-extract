@@ -52,8 +52,6 @@ cp apps/chrome-extension/.env.example apps/chrome-extension/.env
 - `WHISPER_LANGUAGE`: 자막 생성 언어. CTA 1 기본값은 `en`
 - `WORKER_LOOP_INTERVAL_MS`: worker idle polling 간격. 기본값은 `5000`
 - `WORKER_PROCESSING_TIMEOUT_MS`: stuck processing job을 queued로 복구하는 기준. 기본값은 `3600000`
-- `MEDIA_DOWNLOAD_TIMEOUT_MS`: 다운로드 생성 타임아웃. 비워두면 기존처럼 제한하지 않음
-- `MEDIA_DOWNLOAD_CONCURRENCY`: 동시 다운로드 생성 제한. 비워두면 기존처럼 제한하지 않음
 - `EXPECTED_NODE_MAJOR`: 런타임 검증 시 기대하는 Node.js major 버전
 - `EXPECTED_YT_DLP_VERSION`: 런타임 검증 시 기대하는 yt-dlp 버전
 - `EXPECTED_FFMPEG_LOCATION`: 런타임 검증 시 기대하는 ffmpeg 실행 파일 경로
@@ -201,22 +199,6 @@ WHISPER_MODEL_TINY_EN_PATH=/path/to/whisper.cpp/models/ggml-tiny.en.bin \
 pnpm --filter worker run test:whisper:real
 ```
 
-호환용 직접 비디오 다운로드:
-
-```text
-GET /video?url={MEDIA_URL}
-GET /video/{YOUTUBE_VIDEO_ID}
-GET /video/{YOUTUBE_VIDEO_ID}?filename=sample&resolution=720
-```
-
-호환용 직접 오디오 다운로드:
-
-```text
-GET /audio?url={MEDIA_URL}
-GET /audio/{YOUTUBE_VIDEO_ID}
-GET /audio/{YOUTUBE_VIDEO_ID}?filename=sample&bitrate=320
-```
-
 ## CORS
 
 API CORS 현재 계약은 `docs/api/current-implementation-fsd.md`와 endpoint 문서를 기준으로 한다.
@@ -296,6 +278,7 @@ pnpm --filter chrome-extension run test:browser
 pnpm turbo run test
 pnpm --filter api run test:e2e
 pnpm --filter api run test:e2e:real
+pnpm --filter worker run test:youtube:real
 pnpm turbo run build
 pnpm turbo run lint
 pnpm --filter api run verify:runtime
@@ -303,7 +286,7 @@ pnpm --filter api run verify:runtime
 
 `git push` 시 husky pre-push 훅은 모든 브랜치에 `pnpm test`, `pnpm test:e2e`, 실제 YouTube 검사, `chrome-extension`의 `test:browser`를 적용한다. 하나라도 실패하면 push가 차단된다. 훅은 루트 `pnpm install` 시 자동 활성화된다.
 
-실제 YouTube 검사는 `test:e2e:media`로 실행하며, 대상 브랜치와 관계없이 데이터베이스 연결은 요구하지 않는다. 실제 데이터베이스 검사까지 하려면 테스트 전용 `DATABASE_URL`을 넣고 `test:e2e:real`을 직접 실행한다. YouTube 검사의 네트워크 단절·봇 차단 처리 정책은 기존 테스트를 따른다.
+실제 YouTube 검사는 worker의 `test:youtube:real`로 실행하며, 운영에서 추출하는 worker 코드로 영상을 실제로 받는다. 대상 브랜치와 관계없이 데이터베이스 연결은 요구하지 않는다. 실제 데이터베이스 검사까지 하려면 테스트 전용 `DATABASE_URL`을 넣고 `test:e2e:real`을 직접 실행한다. YouTube 검사의 네트워크 단절·봇 차단 처리 정책은 기존 테스트를 따른다.
 
 훅이 실행하는 검사 목록은 `node --test scripts/pre-push.test.mjs`로 외부 서비스 없이 검증한다.
 

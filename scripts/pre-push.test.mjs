@@ -32,7 +32,7 @@ function refUpdate(local, remote, oid = '1'.repeat(40)) {
 }
 
 /** 모든 푸시가 실행하는 검사 목록. */
-const EXPECTED_COMMANDS = 'test\ntest:e2e\n--filter api run test:e2e:media\n--filter chrome-extension run test:browser\n';
+const EXPECTED_COMMANDS = 'test\ntest:e2e\n--filter worker run test:youtube:real\n--filter chrome-extension run test:browser\n';
 
 test('원격 main도 DB 설정 없이 다른 브랜치와 같은 검사를 실행한다', () => {
   /** 로컬 feature에서 원격 main을 갱신하는 결과. */

@@ -43,7 +43,7 @@ API 서버 제품 개요는 `docs/api/current-implementation-prd.md`, endpoint�
 - Popup은 열릴 때 활성 탭 URL을 한 번 읽고, 지원 YouTube 주소이면 원본으로 지정해 무대에 올린다. 현재 탭이 YouTube가 아니면 무대 자리에 붙여넣기 칸을 보여 준다. 붙여넣기·직접 입력으로 다른 영상으로 바꿀 수 있다. 별도의 현재 탭 가져오기 버튼은 두지 않는다.
 - WXT는 extension entrypoint와 generated manifest를 소유하고, React는 popup UI rendering만 담당한다.
 - Chrome storage/downloads API, MyTube Extract API URL 생성, popup 상태 전이는 React component 밖의 TypeScript module로 분리한다.
-- 현재 MyTube Extract API의 job 계약을 그대로 사용한다. 확장 프로그램은 `POST /downloads`, `GET /downloads/{jobId}`, `GET /downloads/{jobId}/file`을 호출하며 기존 직접 `/audio`·`/video` 서버 계약은 변경하지 않는다.
+- 현재 MyTube Extract API의 job 계약을 그대로 사용한다. 확장 프로그램은 `POST /downloads`, `GET /downloads/{jobId}`, `GET /downloads/{jobId}/file`을 호출한다.
 - API base URL은 `WXT_MYTUBE_EXTRACT_API_BASE_URL` 환경 변수로 정하고 사용자 입력 UI를 제공하지 않는다. 운영 값은 `https://mytube-extract-api.codeliners.cc`, 로컬 값은 `http://127.0.0.1:5011`만 사용한다. 기존 `WXT_MEDIA_NEST_API_BASE_URL`, non-WXT `MYTUBE_EXTRACT_API_BASE_URL`, `MEDIA_NEST_API_BASE_URL`은 빌드 설정 전환 기간의 fallback으로만 지원한다.
 - 파일명은 무대 아래 제목 줄이다. 편집하지 않으면 영상 제목 기반으로 정리한 기본 이름(실패 시 영상 ID)을 쓰고, 편집 값은 이번 영상에만 쓰며 Chrome storage에 저장하지 않는다. 원본 영상이 바뀌면 편집 값을 비운다. 형식·품질은 계속 저장한다.
 - 오디오 비트레이트(`128/192/320 kbps`)와 비디오 해상도(`360/720/1080p`)는 Popup에서도 YouTube 썸네일 Overlay와 동일한 고정 선택지 중에서만 고를 수 있다. 임의의 숫자를 직접 입력할 수 없다.

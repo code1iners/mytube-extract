@@ -49,9 +49,6 @@ export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
   sourceUrl: '',
 };
 
-/** 선택 가능한 다운로드 모드 목록. */
-const DOWNLOAD_MODES = new Set<DownloadMode>(['audio', 'video']);
-
 /** 저장된 옵션과 기본 옵션을 호환성 있게 병합한다. */
 export function mergeStoredDownloadOptions(
   storedOptions: StoredDownloadOptions & Record<string, unknown>,
@@ -213,11 +210,4 @@ export function isYoutubeVideoId(videoId: unknown): videoId is string {
 /** 다운로드 모드 값인지 확인한다. */
 export function isDownloadMode(mode: unknown): mode is DownloadMode {
   return mode === 'audio' || mode === 'video';
-}
-
-/** 지원하지 않는 다운로드 모드면 오류를 던진다. */
-export function assertDownloadMode(mode: unknown): asserts mode is DownloadMode {
-  if (!DOWNLOAD_MODES.has(mode as DownloadMode)) {
-    throw new Error('지원하지 않는 형식이에요.');
-  }
 }

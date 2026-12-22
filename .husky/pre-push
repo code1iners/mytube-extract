@@ -3,5 +3,5 @@ set -e
 pnpm test
 pnpm test:e2e
 # 실제 YouTube 검사만 한다. 실제 DB 검사(test:e2e:real)는 푸시 조건이 아니라 직접 실행한다.
-pnpm --filter api run test:e2e:media
+pnpm --filter worker run test:youtube:real
 WXT_MYTUBE_EXTRACT_API_BASE_URL=https://mytube-extract-api.codeliners.cc pnpm --filter chrome-extension run test:browser

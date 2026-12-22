@@ -4,7 +4,7 @@
 
 MyTube Extract는 사용자가 YouTube 영상 URL 또는 영상 ID를 기반으로 비디오나 오디오 파일을 다운로드하거나, 로컬 영상에서 영어 SRT를 생성할 수 있게 하는 단순 미디어 변환 API 서버다.
 
-현재 제품 범위는 HTTP API 제공과 웹 앱·Chrome 확장 프로그램의 URL 기반 다운로드 흐름에 집중한다. 웹 앱과 Chrome 확장 프로그램은 `/downloads` job API를 사용해 job 생성, 상태 조회, 완료 파일 다운로드를 수행한다. 기존 `/audio`, `/video` 직접 다운로드 API 계약은 curl 같은 외부 클라이언트의 호환용으로 유지한다. Web 앱 화면 계약은 `docs/web/current-implementation-prd.md`를 기준으로 한다.
+현재 제품 범위는 HTTP API 제공과 웹 앱·Chrome 확장 프로그램의 URL 기반 다운로드 흐름에 집중한다. 웹 앱과 Chrome 확장 프로그램은 `/downloads` job API를 사용해 job 생성, 상태 조회, 완료 파일 다운로드를 수행한다. `/audio`, `/video` 직접 다운로드 API는 2026-12-23에 제거했다. Web 앱 화면 계약은 `docs/web/current-implementation-prd.md`를 기준으로 한다.
 
 Endpoint별 요청/응답 상세 계약은 `docs/server/endpoints/*`를 기준으로 한다.
 
@@ -64,45 +64,6 @@ Downloads 도메인은 URL 기반 오디오/비디오 다운로드를 PostgreSQL
 - 서버 재시작 후에도 job row는 남지만 사용자별 작업 이력 UI는 제공하지 않는다.
 - 추출 요청의 진행률은 원본 영상을 실제로 받은 비율이다. 처리 중 받은 양이나 전체 크기를 모르면 `null`이며 추정하지 않는다. 처리 중 `100`은 다 받고 마무리 중이라는 뜻으로 완료가 아니다. 자막 요청의 진행률은 상태 기반 값이다.
 - 실패 메시지는 내부 임시 경로와 upstream 오류 원문을 숨기되, 큰 영상, YouTube 인증 필요, format 선택 실패, 업로드 실패는 사용자용 메시지로 구분한다.
-
-### Video
-
-Video 도메인은 YouTube 원본 URL 또는 영상 ID를 입력받아 비디오 파일 다운로드 응답을 제공한다.
-
-- `GET /video`: `url` 쿼리로 전달된 미디어 URL을 다운로드한다.
-- `GET /video/:id`: YouTube 영상 ID를 받아 `https://www.youtube.com/watch?v={id}` 형식으로 다운로드한다.
-- `filename` 쿼리로 다운로드 파일명을 지정할 수 있다.
-- `resolution` 쿼리로 최대 영상 높이를 제한할 수 있다.
-
-현재 한계와 주의사항:
-
-- 지원 대상은 현재 구현상 YouTube URL 또는 YouTube 영상 ID 사용을 전제로 한다.
-- `GET /video`의 non-YouTube `http/https` URL 허용은 기존 클라이언트 호환성을 위해 유지한다.
-- URL, YouTube 영상 ID, 파일명, 해상도 입력은 런타임에서 기본 검증한다.
-- 인증과 상세한 실패 사유 분류는 제공하지 않는다.
-- `MEDIA_DOWNLOAD_TIMEOUT_MS`, `MEDIA_DOWNLOAD_CONCURRENCY`를 설정하면 다운로드 생성 timeout과 동시 실행 제한을 적용할 수 있다.
-- 다운로드 파일 생성과 응답 전송은 요청 단위 서버 로컬 임시 디렉터리에 의존한다.
-- client-facing 오류는 내부 임시 경로와 upstream 오류 원문을 숨기는 generic 메시지를 사용한다.
-
-### Audio
-
-Audio 도메인은 YouTube 원본 URL 또는 영상 ID를 입력받아 오디오 추출 다운로드 응답을 제공한다.
-
-- `GET /audio`: `url` 쿼리로 전달된 미디어 URL에서 오디오를 추출한다.
-- `GET /audio/:id`: YouTube 영상 ID를 받아 `https://www.youtube.com/watch?v={id}` 형식으로 오디오를 추출한다.
-- `filename` 쿼리로 다운로드 파일명을 지정할 수 있다.
-- `bitrate` 쿼리로 최대 오디오 비트레이트를 제한할 수 있다.
-
-현재 한계와 주의사항:
-
-- 오디오 추출은 ffmpeg 설치와 `FFMPEG_LOCATION` 환경 변수 설정에 영향을 받는다.
-- Docker 실행 환경의 정확한 runtime dependency 버전은 [현재 구현 FSD](current-implementation-fsd.md)를 기준으로 하며, API와 worker는 같은 Debian Bookworm FFmpeg pin을 사용한다.
-- `GET /audio`의 non-YouTube `http/https` URL 허용은 기존 클라이언트 호환성을 위해 유지한다.
-- URL, YouTube 영상 ID, 파일명, 비트레이트 입력은 런타임에서 기본 검증한다.
-- 인증과 상세한 실패 사유 분류는 제공하지 않는다.
-- `MEDIA_DOWNLOAD_TIMEOUT_MS`, `MEDIA_DOWNLOAD_CONCURRENCY`를 설정하면 다운로드 생성 timeout과 동시 실행 제한을 적용할 수 있다.
-- 현재 구현은 오디오 추출 포맷과 다운로드 파일명 확장자를 `.mp3`로 맞춘다.
-- client-facing 오류는 내부 임시 경로와 upstream 오류 원문을 숨기는 generic 메시지를 사용한다.
 
 ### Health
 

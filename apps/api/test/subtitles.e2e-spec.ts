@@ -2,16 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
 import { AppModule } from './../src/app.module';
-import { MEDIA_DOWNLOADER } from './../src/media/media-downloader.port';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { R2StorageService } from './../src/downloads/r2-storage.service';
 
 describe('MyTubeExtract API subtitles (e2e)', () => {
   let app: INestApplication;
-  /** e2e mock downloader — AppModule 부팅에 필요해 다른 e2e와 동일하게 override. */
-  const downloaderMock = {
-    download: jest.fn(),
-  };
   /** e2e Prisma mock. */
   const prismaMock = {
     $connect: jest.fn(),
@@ -45,8 +40,6 @@ describe('MyTubeExtract API subtitles (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(MEDIA_DOWNLOADER)
-      .useValue(downloaderMock)
       .overrideProvider(PrismaService)
       .useValue(prismaMock)
       .overrideProvider(R2StorageService)

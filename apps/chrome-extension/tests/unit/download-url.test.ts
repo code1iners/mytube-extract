@@ -7,7 +7,6 @@ import {
 import {
   buildDownloadJobUrl,
   buildDownloadJobsUrl,
-  buildDownloadUrl,
   buildHealthUrl,
 } from '../../src/services/mytube-extract/download-url';
 import {
@@ -45,34 +44,6 @@ describe('download URL behavior', () => {
     'https://music.youtube.com/watch?v=abc123_DEF0&si=share',
   ])('normalizes %s to a www.youtube.com watch URL', (sourceUrl) => {
     expect(normalizeSourceUrl(sourceUrl)).toBe('https://www.youtube.com/watch?v=abc123_DEF0');
-  });
-
-  it('builds an audio download URL with optional query values', () => {
-    expect(
-      buildDownloadUrl({
-        apiBaseUrl: 'http://127.0.0.1:3030',
-        bitrate: '320',
-        filename: 'sample audio',
-        mode: 'audio',
-        resolution: '',
-        sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0',
-      }),
-    ).toBe(
-      'http://127.0.0.1:3030/audio?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dabc123_DEF0&filename=sample+audio&bitrate=320',
-    );
-  });
-
-  it('builds a video download URL and omits empty optional query values', () => {
-    expect(
-      buildDownloadUrl({
-        apiBaseUrl: 'http://127.0.0.1:3030/',
-        bitrate: '',
-        filename: '',
-        mode: 'video',
-        resolution: '',
-        sourceUrl: 'https://www.youtube.com/watch?v=abc123_DEF0',
-      }),
-    ).toBe('http://127.0.0.1:3030/video?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dabc123_DEF0');
   });
 
   it('builds the API health URL from the same base URL normalization', () => {
@@ -114,16 +85,7 @@ describe('download URL behavior', () => {
     expect(() => normalizeApiBaseUrl('ftp://127.0.0.1')).toThrow(
       'API 주소는 http 또는 https여야 해요.',
     );
-    expect(() =>
-      buildDownloadUrl({
-        apiBaseUrl: 'http://127.0.0.1:3030',
-        bitrate: '',
-        filename: '',
-        mode: 'audio',
-        resolution: '',
-        sourceUrl: 'not-a-url',
-      }),
-    ).toThrow('올바른 원본 주소가 필요해요.');
+    expect(() => normalizeSourceUrl('not-a-url')).toThrow('올바른 원본 주소가 필요해요.');
     expect(() => normalizeSourceUrl('ftp://www.youtube.com/watch?v=abc123_DEF0')).toThrow(
       '지원하는 YouTube 영상 주소가 필요해요.',
     );

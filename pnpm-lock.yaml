@@ -29,15 +29,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1079.0
         version: 3.1079.0
-      '@ce1pers/random-helpers':
-        specifier: ^1.1.3
-        version: 1.2.0
       '@mytube-extract/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@mytube-extract/media-downloader':
-        specifier: workspace:*
-        version: link:../../packages/media-downloader
       '@nestjs/common':
         specifier: ^11.1.27
         version: 11.1.27(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -59,9 +53,6 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
-      youtube-dl-exec:
-        specifier: 3.1.8
-        version: 3.1.8(debug@4.4.3)
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -653,9 +644,6 @@ packages:
 
   '@borewit/text-codec@0.2.2':
     resolution: {integrity: sha512-DDaRehssg1aNrH4+2hnj1B7vnUGEjU6OIlyRdkMd0aUdIUvKXrJfXsy8LVtXAy7DRvYVluWbMspsRhz2lcW0mQ==}
-
-  '@ce1pers/random-helpers@1.2.0':
-    resolution: {integrity: sha512-NjLvuFiXfZ4XjIRpJ2OAffUBihtikJqnj73zDp7jUOaovjpO1BgcycbB6bRt9KRmoooS6QYdbAB4rgHEk2gadA==}
 
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
@@ -6024,8 +6012,6 @@ snapshots:
   '@bcoe/v8-coverage@1.0.2': {}
 
   '@borewit/text-codec@0.2.2': {}
-
-  '@ce1pers/random-helpers@1.2.0': {}
 
   '@colors/colors@1.5.0':
     optional: true

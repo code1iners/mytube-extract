@@ -182,30 +182,6 @@ job 생성 body는 `type`, `url`, `quality`를 사용하며 popup·overlay가 �
 
 상태 조회 응답의 `downloadUrl`이 유효한 완료 job만 로컬 다운로드한다. `displayStatus: expired`는 실제 `status: completed`와 별개로 파일이 더 이상 없다는 뜻이므로 실패 안내로 처리한다.
 
-### 서버에 유지되는 기존 직접 다운로드 계약
-
-API 서버는 기존 직접 다운로드 계약도 계속 지원하지만, 현재 Chrome 확장 프로그램 job 흐름에서는 사용하지 않는다.
-
-```text
-GET /audio?url={MEDIA_URL}
-GET /audio?url={MEDIA_URL}&filename={FILENAME}&bitrate={BITRATE}
-GET /video?url={MEDIA_URL}
-GET /video?url={MEDIA_URL}&filename={FILENAME}&resolution={RESOLUTION}
-```
-
-직접 endpoint 응답은 각각 `audio/mpeg` 또는 `video/mp4` content type과 attachment disposition을 가진 파일 다운로드다.
-
-### 유지되는 서버 호환 계약
-
-API 서버는 기존 YouTube video ID path endpoint도 계속 지원한다.
-
-```text
-GET /audio/{YOUTUBE_VIDEO_ID}
-GET /video/{YOUTUBE_VIDEO_ID}
-```
-
-Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 endpoint를 사용한다.
-
 ## URL 입력 규칙
 
 - `sourceUrl`은 비어 있으면 안 된다.

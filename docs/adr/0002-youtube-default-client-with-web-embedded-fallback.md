@@ -18,7 +18,8 @@ date: 2026-08-24
 ## 결과
 
 - API와 worker가 같은 client 순서와 오류 분류를 사용한다.
-- yt-dlp pin은 API와 worker에서 같은 버전으로 관리한다. 현재 버전은 2026.12.12다(2026-12-23 갱신).
+- yt-dlp pin은 worker가 관리한다. 현재 버전은 2026.12.12다(2026-12-23 갱신).
+- 2026-12-23에 API direct media를 제거했다. 이 정책은 worker queued job에만 적용된다.
 - 기본 client 성공 시 추가 요청이 없고, client 전환 대상 오류에서만 web_embedded가 한 번 실행된다.
 - 기존 public error contract는 유지되지만 server-only 진단에는 client별 시도 결과가 추가된다.
 - YouTube client 구성 변화나 새로운 PO token 요구가 발생하면 이 ADR과 real integration 성공 행렬을 함께 재검토해야 한다.

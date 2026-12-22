@@ -1,11 +1,6 @@
 ARG NODE_IMAGE=node:22.22.3-bookworm-slim
-ARG YT_DLP_VERSION=2026.12.12
-ARG FFMPEG_VERSION=7:5.1.9-0+deb12u1
-ARG EXPECTED_FFMPEG_VERSION=5.1.9
 
 FROM ${NODE_IMAGE} AS build
-
-ARG YT_DLP_VERSION
 
 ENV COREPACK_HOME=/usr/local/share/corepack
 # youtube-dl-exec의 설치 스크립트는 GitHub API를 호출해 호출 한도에 걸리면 빌드가 실패한다.
@@ -35,30 +30,19 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
 RUN pnpm rebuild --pending
 RUN pnpm --filter @mytube-extract/db run build
-RUN pnpm --filter @mytube-extract/media-downloader run build
 RUN pnpm --filter api run build && test -f apps/api/dist/main.js
 RUN pnpm --filter api deploy --prod --legacy /prod/api
-ADD --chmod=755 https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp /tmp/yt-dlp
-RUN install -D -m 755 /tmp/yt-dlp "$(readlink -f /prod/api/node_modules/youtube-dl-exec)/bin/yt-dlp"
 
 FROM ${NODE_IMAGE} AS production
 
 ENV COREPACK_HOME=/usr/local/share/corepack
 
-ARG YT_DLP_VERSION
-ARG FFMPEG_VERSION
-ARG EXPECTED_FFMPEG_VERSION
-
 ENV NODE_ENV=production
 ENV PORT=5011
-ENV FFMPEG_LOCATION=/usr/bin/ffmpeg
 ENV EXPECTED_NODE_MAJOR=22
-ENV EXPECTED_YT_DLP_VERSION=${YT_DLP_VERSION}
-ENV EXPECTED_FFMPEG_LOCATION=/usr/bin/ffmpeg
-ENV EXPECTED_FFMPEG_VERSION=${EXPECTED_FFMPEG_VERSION}
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates python3 ffmpeg=${FFMPEG_VERSION} && \
+    apt-get install -y --no-install-recommends ca-certificates && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
