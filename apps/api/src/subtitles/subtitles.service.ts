@@ -340,7 +340,7 @@ export class SubtitlesService {
     }
 
     /** R2 object stream. */
-    const stream = await this.r2StorageService.getObjectStream(
+    const { stream } = await this.r2StorageService.getObjectStream(
       job.resultObjectKey,
     );
 

@@ -182,11 +182,13 @@ describe('R2StorageService', () => {
     /** R2가 반환하는 stub body stream. */
     const bodyStream = Readable.from(Buffer.from('audio bytes'));
 
-    s3Mock.on(GetObjectCommand).resolves({ Body: bodyStream as never });
+    s3Mock
+      .on(GetObjectCommand)
+      .resolves({ Body: bodyStream as never, ContentLength: 11 });
 
     await expect(
       service.getObjectStream('extracts/a/audio-192.mp3'),
-    ).resolves.toBe(bodyStream);
+    ).resolves.toEqual({ contentLength: 11, stream: bodyStream });
   });
 
   it('getObjectStream falls back to the public CDN when R2 reports a missing key', async () => {

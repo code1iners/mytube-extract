@@ -376,11 +376,15 @@ describe('DownloadsService', () => {
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       videoId: 'dQw4w9WgXcQ',
     });
-    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce(stream);
+    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce({
+      contentLength: 1024,
+      stream,
+    });
 
     await expect(service.getFile('job-1')).resolves.toMatchObject({
       contentDisposition:
         'attachment; filename="Never Gonna Give You Up.mp3"; filename*=UTF-8\'\'Never%20Gonna%20Give%20You%20Up.mp3',
+      contentLength: 1024,
       contentType: 'audio/mpeg',
       stream,
     });
@@ -410,7 +414,10 @@ describe('DownloadsService', () => {
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       videoId: 'dQw4w9WgXcQ',
     });
-    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce(stream);
+    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce({
+      contentLength: 1024,
+      stream,
+    });
 
     await expect(service.getFile('job-1')).resolves.toMatchObject({
       contentDisposition:
@@ -440,7 +447,10 @@ describe('DownloadsService', () => {
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       videoId: 'dQw4w9WgXcQ',
     });
-    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce(stream);
+    r2StorageServiceMock.getObjectStream.mockResolvedValueOnce({
+      contentLength: 1024,
+      stream,
+    });
 
     await expect(service.getFile('job-1')).resolves.toMatchObject({
       contentDisposition:

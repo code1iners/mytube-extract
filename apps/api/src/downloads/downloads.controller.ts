@@ -33,6 +33,7 @@ export class DownloadsController {
 
     return new StreamableFile(file.stream, {
       disposition: file.contentDisposition,
+      length: file.contentLength,
       type: file.contentType,
     });
   }

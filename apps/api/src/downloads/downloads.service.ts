@@ -138,15 +138,15 @@ export class DownloadsService {
       throw new GoneException('Download file expired');
     }
 
-    /** R2 object stream. */
-    const stream = await this.r2StorageService.getObjectStream(
-      job.asset.objectKey,
-    );
+    /** R2 object stream과 크기. */
+    const { contentLength, stream } =
+      await this.r2StorageService.getObjectStream(job.asset.objectKey);
     /** attachment로 내려줄 파일명. */
     const fileName = createDownloadFileName(job.asset, job.type);
 
     return {
       contentDisposition: createAttachmentDisposition(fileName),
+      contentLength,
       contentType: createContentType(job.type),
       stream,
     };
