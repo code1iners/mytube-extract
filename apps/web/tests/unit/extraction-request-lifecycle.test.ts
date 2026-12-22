@@ -107,6 +107,13 @@ function createDeferred<T>() {
   return { promise, resolve };
 }
 
+/** 준비 확인·접수·첫 상태 조회까지 이어지는 microtask를 비운다. */
+async function flushLifecycle() {
+  for (let index = 0; index < 6; index += 1) {
+    await Promise.resolve();
+  }
+}
+
 /** lifecycle hook의 최신 interface를 관찰하는 테스트 probe. */
 function LifecycleProbe({
   onValue,
@@ -450,6 +457,63 @@ describe('request lifecycle adapter seam', () => {
     expect(latest?.actions.submit).toBeUndefined();
     expect(latest?.actions.cancel).toBeUndefined();
     expect(latest?.actions.reset).toBeDefined();
+
+    await act(async () => {
+      renderer!.unmount();
+    });
+  });
+
+  it('returns to a new request while the accepted job is still processing', async () => {
+    /** 처리 중 상태만 반환하는 adapter. */
+    const adapter = createInMemoryRequestLifecycleAdapter({
+      createRequest: async () => createJob({ displayStatus: 'processing' }),
+      getStatus: async () => createJob({ displayStatus: 'processing' }),
+      kind: 'video',
+      readiness: readyResponse,
+    });
+    /** hook에서 관찰한 최신 lifecycle 값. */
+    let latest: RequestLifecycleResult<TestVideoJob, TestVideoJob> | undefined;
+    /** lifecycle hook을 mount할 renderer. */
+    let renderer: ReturnType<typeof create>;
+
+    await act(async () => {
+      renderer = create(
+        createElement(LifecycleProbe, {
+          onValue: (value) => {
+            latest = value;
+          },
+          options: {
+            adapter,
+            messages: {
+              cancelled: '취소했습니다.',
+              unavailable: '준비되지 않았습니다.',
+            },
+            navigation: {
+              setHistoryDestination: () => undefined,
+              setLocked: () => undefined,
+            },
+            receiptStore: {
+              save: () => ({ storageFailed: false, to: '/history' }),
+            },
+          },
+        }),
+      );
+      await flushLifecycle();
+    });
+    await act(async () => {
+      latest?.actions.submit?.(createJob());
+      await flushLifecycle();
+    });
+    expect(latest?.phase).toBe('processing');
+
+    await act(async () => {
+      latest?.actions.reset?.();
+      await flushLifecycle();
+    });
+
+    expect(latest?.phase).toBe('request');
+    expect(latest?.job).toBeNull();
+    expect(latest?.actions.submit).toBeDefined();
 
     await act(async () => {
       renderer!.unmount();

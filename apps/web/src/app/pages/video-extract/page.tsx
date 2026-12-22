@@ -319,6 +319,10 @@ function VideoExtractPhase({
           <div className={VIDEO_STATUS_DETAIL_ROW_CLASS_NAME}><dt className={VIDEO_STATUS_DETAIL_LABEL_CLASS_NAME}>요청 시작</dt><dd className={VIDEO_STATUS_DETAIL_VALUE_CLASS_NAME}>{createdTime}</dd></div>
           <div className={VIDEO_STATUS_DETAIL_ROW_CLASS_NAME}><dt className={VIDEO_STATUS_DETAIL_LABEL_CLASS_NAME}>보관 기간</dt><dd className={VIDEO_STATUS_DETAIL_VALUE_CLASS_NAME}>완료 후 {statusJob.retentionDays}일</dd></div>
         </dl>
+        <p className={VIDEO_RESULT_CONTEXT_CLASS_NAME}>
+          새 요청을 시작해도 이 작업은 계속됩니다. 결과는 요청 내역에서 받을 수 있습니다.
+        </p>
+        <button className={VIDEO_NEW_REQUEST_BUTTON_CLASS_NAME} type="button" onClick={startNewRequest}><AppIcon name="newRequest" />새 요청</button>
       </section>
     );
   }

@@ -221,7 +221,7 @@ export function useVideoExtractLogic() {
     focusRequestStart();
   }
 
-  /** 완료 후 주소만 비우고 현재 선택으로 새 초안을 시작한다. */
+  /** 주소만 비우고 현재 선택으로 새 초안을 시작한다. 처리 중이던 작업은 요청 내역에서 이어진다. */
   function startNewRequest() {
     requestDraft.revision += 1;
     requestDraft.accepted = false;
