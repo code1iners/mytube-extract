@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  formatWorkerHealthCheckedAt,
   getWorkerHealthNotice,
   getWorkerHealthStatus,
   getWorkerHealthSubmitReason,
@@ -170,17 +169,5 @@ describe('worker health submit reason', () => {
         isSubmitting: false,
       }),
     ).toBe('');
-  });
-});
-
-describe('formatWorkerHealthCheckedAt', () => {
-  it('formats a health response timestamp for the last-check label', () => {
-    expect(formatWorkerHealthCheckedAt(Date.parse('2026-08-19T05:32:14.000Z'))).toMatch(
-      /^(오전|오후|AM|PM) \d{2}:\d{2}:\d{2}$/,
-    );
-  });
-
-  it('uses a pre-check label before the first response', () => {
-    expect(formatWorkerHealthCheckedAt(0)).toBe('확인 전');
   });
 });

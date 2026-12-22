@@ -195,14 +195,7 @@ export function useVideoExtractLogic() {
         'input[name="sourceUrl"]',
       );
 
-      if (sourceUrlInput) {
-        sourceUrlInput.focus();
-        return;
-      }
-
-      document
-        .querySelector<HTMLButtonElement>('.worker-health-status__retry')
-        ?.focus();
+      sourceUrlInput?.focus();
     });
   }
 

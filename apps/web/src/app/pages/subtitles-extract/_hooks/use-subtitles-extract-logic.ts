@@ -313,14 +313,7 @@ export function useSubtitlesExtractLogic() {
     window.requestAnimationFrame(() => {
       const filePickerButton = filePickerButtonRef.current;
 
-      if (filePickerButton) {
-        filePickerButton.focus();
-        return;
-      }
-
-      document
-        .querySelector<HTMLButtonElement>('.worker-health-status__retry')
-        ?.focus();
+      filePickerButton?.focus();
     });
   }
 

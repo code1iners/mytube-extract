@@ -125,26 +125,6 @@ export function getWorkerHealthSubmitReason(input: {
   return '';
 }
 
-/** 마지막 worker health 확인 시각을 읽기 좋은 시간으로 표시한다. */
-export function formatWorkerHealthCheckedAt(timestamp: number) {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) {
-    return '확인 전';
-  }
-
-  /** health 확인 시각. */
-  const date = new Date(timestamp);
-
-  if (Number.isNaN(date.getTime())) {
-    return '확인 전';
-  }
-
-  return new Intl.DateTimeFormat('ko-KR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(date);
-}
-
 /** Worker health 안내에 필요한 상태. */
 type WorkerHealthNoticeInput = {
   /** Health 요청 실패 여부. */
