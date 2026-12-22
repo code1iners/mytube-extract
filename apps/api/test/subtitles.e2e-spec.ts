@@ -39,6 +39,9 @@ describe('MyTubeExtract API subtitles (e2e)', () => {
   };
 
   beforeAll(async () => {
+    // 개발자의 .env 없이도 업로드 토큰을 서명할 수 있게 한다.
+    process.env.SUBTITLE_UPLOAD_TOKEN_SECRET = 'e2e-upload-token-secret';
+
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
