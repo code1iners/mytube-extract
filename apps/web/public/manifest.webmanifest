@@ -1,7 +1,7 @@
 {
   "name": "MyTube Extract",
   "short_name": "MyTube Extract",
-  "description": "MyTube Extract API로 미디어 다운로드 URL을 만드는 웹 앱입니다.",
+  "description": "YouTube 영상을 MP3·MP4로 추출하고, 로컬 영상에서 영어 자막(SRT)을 만드는 개인용 웹 앱입니다.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
