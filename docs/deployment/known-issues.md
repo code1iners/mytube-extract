@@ -94,19 +94,13 @@ Docker Compose 기반 API, worker, Cloudflare Tunnel 배포에서 확인된 이�
 - 회귀 검증:
   - 예시와 `HealthResponse` 타입, 실제 `/health` 응답 대조
 
----
+### 검증 스크립트가 컨테이너 미존재 시 포트 표시가 깨짐
 
-## 1. [참고] 검증 스크립트가 컨테이너 미존재 시 포트 표시가 깨짐
-
-- 상태: 미해결
-- 대상 파일: [verify-api-deployment.sh:18](../../scripts/verify-api-deployment.sh)
-- 판정: 참고 (기능 오류 아님, 진단 메시지 품질)
-
-`docker port` 실패 뒤의 `cut`이 빈 입력에도 exit `0`을 반환해 `|| echo "5012"`가 실행되지 않는다. 컨테이너가 없으면 `API_PORT`가 비어 `http://localhost:/health`처럼 표시된다.
-
-### 완료 조건
-
-- [ ] 컨테이너 미존재 상태에서도 검증 출력에 fallback 포트가 표시됨
+- 상태: 해결
+- 해결 내용:
+  - `docker port` 결과가 비면 Compose 기본 포트인 `5011`을 쓴다.
+- 회귀 검증:
+  - 컨테이너가 없는 상태에서 `http://localhost:5011/health`로 표시되는지 확인
 
 ---
 
