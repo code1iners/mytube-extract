@@ -30,6 +30,7 @@ import {
   type RequestLifecyclePresentationInput,
   useExtractionRequestLifecycle,
 } from '../../../hooks/use-extraction-request-lifecycle';
+import { createDocumentTitle } from '../../../utils/document-title.util';
 import {
   createJobStatusRequestErrorDetail,
   createTerminalJobErrorDetail,
@@ -209,6 +210,16 @@ export function useSubtitlesExtractLogic() {
     : '';
 
   // Effects.
+
+  useEffect(
+    function showJobStateInDocumentTitle() {
+      document.title = createDocumentTitle(
+        ROUTE_PATHS.subtitles,
+        requestLifecycle.job,
+      );
+    },
+    [requestLifecycle.job],
+  );
 
   useEffect(
     function preserveUploadLimitErrorAsFileFeedback() {
