@@ -63,6 +63,8 @@ type YtDlpFormatMetadata = {
   filesize?: unknown;
   /** 추정 파일 크기. */
   filesize_approx?: unknown;
+  /** bitrate(kbps). HLS format에서는 최고치라 실제 평균보다 크다. */
+  tbr?: unknown;
   /** 영상 높이. */
   height?: unknown;
   /** frame rate. */
@@ -73,6 +75,8 @@ type YtDlpFormatMetadata = {
 type YtDlpPreflightMetadata = YtDlpFormatMetadata & {
   /** 선택된 분리 format 목록. */
   requested_formats?: unknown;
+  /** 영상 길이(초). */
+  duration?: unknown;
 };
 
 /** video preflight 통과 결과. */
@@ -175,7 +179,7 @@ export function createVideoPreflightDecision(
     .filter(Boolean);
   /** 확인 가능한 format 크기 목록. */
   const formatSizes = selectedFormats
-    .map((format) => normalizeNumber(format.filesize ?? format.filesize_approx))
+    .map((format) => estimateFormatBytes(format, metadata))
     .filter((size): size is number => size !== null);
   /** 모든 선택 format의 예상 byte 합계. */
   const estimatedBytes =
@@ -441,6 +445,30 @@ function extractSelectedFormats(metadata: unknown): YtDlpFormatMetadata[] {
   return normalizeString((metadata as YtDlpPreflightMetadata).format_id)
     ? [metadata as YtDlpFormatMetadata]
     : [];
+}
+
+/**
+ * format 하나의 예상 byte를 구한다. 모르면 null이다.
+ * HLS format은 크기를 주지 않으므로 bitrate와 영상 길이로 추정한다. 실제보다 크게 잡힌다.
+ */
+function estimateFormatBytes(format: YtDlpFormatMetadata, metadata: unknown) {
+  /** yt-dlp가 알려 준 크기. */
+  const knownBytes = normalizeNumber(format.filesize ?? format.filesize_approx);
+
+  if (knownBytes !== null) {
+    return knownBytes;
+  }
+
+  /** format bitrate(kbps). */
+  const bitrate = normalizeNumber(format.tbr);
+  /** 영상 길이(초). */
+  const duration = isObject(metadata)
+    ? normalizeNumber(metadata.duration)
+    : null;
+
+  return bitrate && duration
+    ? Math.round((bitrate * 1000 * duration) / 8)
+    : null;
 }
 
 /** unknown 값이 object인지 확인한다. */

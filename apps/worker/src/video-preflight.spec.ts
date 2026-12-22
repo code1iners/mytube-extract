@@ -65,3 +65,49 @@ test('accepts exactly 1.5 GiB and rejects one byte above the limit', async () =>
     { errorCode: 'VIDEO_TOO_LARGE' },
   );
 });
+
+/** 크기 없이 bitrate만 주는 1080p HLS 영상과 일반 음성의 실제 metadata. */
+const HLS_REQUESTED_FORMATS = [
+  { filesize: null, filesize_approx: null, format_id: '616', tbr: 4165.122 },
+  { filesize: 6_794_806, format_id: '251', tbr: 124.349 },
+];
+
+test('estimates the size of HLS formats from bitrate and duration', async () => {
+  /** 7분 영상은 추정 크기가 제한 안이라 통과한다. */
+  const input = {
+    format: 'bestvideo[height<=1080]+bestaudio/best[height<=1080]',
+    sourceUrl: 'https://www.youtube.com/watch?v=VQa6yYqa2MU',
+  };
+
+  await runVideoPreflight({
+    ...input,
+    run: async () => ({
+      duration: 437,
+      requested_formats: HLS_REQUESTED_FORMATS,
+    }),
+  });
+  await assert.rejects(
+    runVideoPreflight({
+      ...input,
+      run: async () => ({
+        duration: 7439,
+        requested_formats: HLS_REQUESTED_FORMATS,
+      }),
+    }),
+    { errorCode: 'VIDEO_TOO_LARGE' },
+  );
+});
+
+test('rejects formats whose size cannot be estimated', async () => {
+  await assert.rejects(
+    runVideoPreflight({
+      format: 'bestvideo[height<=1080]+bestaudio/best[height<=1080]',
+      run: async () => ({
+        duration: null,
+        requested_formats: HLS_REQUESTED_FORMATS,
+      }),
+      sourceUrl: 'https://www.youtube.com/watch?v=VQa6yYqa2MU',
+    }),
+    { errorCode: 'YOUTUBE_FORMAT_UNAVAILABLE' },
+  );
+});
