@@ -6,8 +6,15 @@ services:
     image: mytube-extract-api:latest
     container_name: mytube-extract-api
     restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${MEDIA_TEMP_HOST_DIR:?Set MEDIA_TEMP_HOST_DIR}/api
+        target: /tmp
+        bind:
+          create_host_path: false
     environment:
       NODE_ENV: production
+      XDG_CACHE_HOME: /tmp/.cache
       PORT: 5011
       DATABASE_URL: ${DATABASE_URL:-}
       R2_ENDPOINT: ${R2_ENDPOINT:-}

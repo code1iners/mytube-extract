@@ -23,6 +23,8 @@ cp docker-compose.cloudflared.env.example docker-compose.cloudflared.env
 
 API 배포는 `docker-compose.yml`과 `shared + api + cloudflared` env를 사용한다. Worker 배포는 `docker-compose.yml`에 `docker-compose.worker.yml`을 병합하고 `shared + worker` env만 읽는다. 실제 env 파일은 Git 추적과 Docker build context에서 제외한다.
 
+배포 전에 shared env의 `MEDIA_TEMP_HOST_DIR`를 외장 SSD 경로로 설정하고 `api`·`worker` 하위 폴더를 준비한다. [외장 SSD 임시 저장소 준비](docs/deployment/api-local-deployment.md#0-외장-ssd-임시-저장소-준비)를 참고한다.
+
 앱 단독 실행은 앱별 env example을 기준으로 한다.
 
 ```bash

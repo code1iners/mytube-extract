@@ -7,6 +7,7 @@ services:
     container_name: mytube-extract-worker
     restart: unless-stopped
     environment:
+      XDG_CACHE_HOME: /tmp/.cache
       DATABASE_URL: ${DATABASE_URL:-}
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       R2_BUCKET: ${R2_BUCKET:-}
@@ -21,4 +22,9 @@ services:
       WHISPER_MODEL_SMALL_EN_PATH: ${WHISPER_MODEL_SMALL_EN_PATH:-}
       WHISPER_THREADS: ${WHISPER_THREADS:-4}
     volumes:
+      - type: bind
+        source: ${MEDIA_TEMP_HOST_DIR:?Set MEDIA_TEMP_HOST_DIR}/worker
+        target: /tmp
+        bind:
+          create_host_path: false
       - ${WHISPER_CPP_HOST_DIR:?Set WHISPER_CPP_HOST_DIR}:/whisper.cpp:ro

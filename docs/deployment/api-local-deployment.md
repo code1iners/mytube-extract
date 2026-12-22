@@ -10,6 +10,46 @@
 
 ## 빠른 시작
 
+### 0. 외장 SSD 임시 저장소 준비
+
+API의 다운로드·자막 업로드와 Worker의 영상·오디오·Whisper 중간 파일은
+각 컨테이너의 `/tmp`를 사용합니다. 이 경로를 외장 SSD에 직접 연결합니다.
+`XDG_CACHE_HOME=/tmp/.cache`로 yt-dlp 등 XDG 규약을 따르는 도구의 캐시도 같은 외장 경로를 사용합니다.
+
+`docker-compose.shared.env`에 실제 외장 경로를 설정하세요:
+
+```dotenv
+MEDIA_TEMP_HOST_DIR=/Volumes/KIOXIA/workspace/.runtime/mytube-extract
+```
+
+외장 SSD가 연결된 것을 확인하고 역할별 폴더를 준비하세요:
+
+```bash
+test -d /Volumes/KIOXIA && mount | grep -F ' on /Volumes/KIOXIA ' &&
+mkdir -p /Volumes/KIOXIA/workspace/.runtime/mytube-extract/{api,worker} &&
+chmod 1777 /Volumes/KIOXIA/workspace/.runtime/mytube-extract/{api,worker}
+```
+
+`1777`은 일반 `/tmp`처럼 컨테이너의 `node` 사용자가 쓸 수 있게 하면서
+다른 사용자가 소유한 파일의 삭제를 제한합니다. 두 역할은 서로 다른 폴더를 사용합니다.
+Compose는 `create_host_path: false`로 경로 누락 시 자동 생성 대신 배포를 실패시킵니다.
+서비스 실행 중에는 외장 SSD를 분리하지 마세요.
+
+기존 요청별 정리 로직은 그대로 동작합니다. 다만 강제 종료로 남은 파일은 컨테이너를
+재생성해도 유지되므로 두 서비스를 중지하고 진행 중 작업이 없는지 확인한 뒤 정리해야 합니다.
+Docker 이미지·빌드 캐시·컨테이너 로그는 Docker Desktop 데이터 디스크에 계속 저장됩니다.
+이 설정은 Docker Desktop 전체 저장소를 이동하지 않습니다.
+Docker 밖에서 실행하는 개발 서버·테스트의 `os.tmpdir()`에는 적용되지 않습니다.
+호스트 실행도 외장으로 바꾸려면 실행할 shell에서 `TMPDIR`를 준비된 외장 디렉터리로 지정하세요.
+
+저장 위치와 권한은 배포 후 다음으로 확인합니다:
+
+```bash
+docker inspect mytube-extract-api mytube-extract-worker --format '{{.Name}} {{json .Mounts}}'
+docker exec mytube-extract-api node -e "const fs=require('fs'),os=require('os'),p=fs.mkdtempSync(os.tmpdir()+'/storage-check-');fs.writeFileSync(p+'/probe','ok');fs.rmSync(p,{recursive:true});console.log(os.tmpdir(),'write/delete OK')"
+docker exec mytube-extract-worker node -e "const fs=require('fs'),os=require('os'),p=fs.mkdtempSync(os.tmpdir()+'/storage-check-');fs.writeFileSync(p+'/probe','ok');fs.rmSync(p,{recursive:true});console.log(os.tmpdir(),'write/delete OK')"
+```
+
 ### 1. API 배포
 
 ```bash
