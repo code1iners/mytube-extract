@@ -28,6 +28,14 @@ describe('parseYoutubeVideoId', () => {
     );
   });
 
+  it.each([
+    'https://www.youtube.com/live/dQw4w9WgXcQ?si=share',
+    'https://m.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=share',
+  ])('extracts the video ID from %s', (url) => {
+    expect(parseYoutubeVideoId(url)).toBe('dQw4w9WgXcQ');
+  });
+
   it('rejects a missing URL', () => {
     expect(() => parseYoutubeVideoId(undefined)).toThrow(BadRequestException);
   });

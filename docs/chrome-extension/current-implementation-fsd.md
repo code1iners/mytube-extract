@@ -209,9 +209,9 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 ## URL 입력 규칙
 
 - `sourceUrl`은 비어 있으면 안 된다.
-- `sourceUrl`은 `youtube.com/watch`, `www.youtube.com/watch`, `youtu.be/{id}`, `www.youtu.be/{id}`, `youtube.com/shorts/{id}`, `www.youtube.com/shorts/{id}` URL이어야 한다.
+- `sourceUrl`은 `youtube.com/watch`, `www.youtube.com/watch`, `youtu.be/{id}`, `www.youtu.be/{id}`, `youtube.com/shorts/{id}`, `www.youtube.com/shorts/{id}`, `youtube.com/live/{id}`, `www.youtube.com/live/{id}` URL이어야 한다. `m.youtube.com`과 `music.youtube.com`의 같은 경로도 받는다.
 - `v` query 값은 11자 YouTube video ID 형식이어야 한다.
-- `youtu.be`와 Shorts URL은 API 호출 전 `https://www.youtube.com/watch?v={id}` 형식으로 정규화한다.
+- `youtu.be`, Shorts, Live, `m.youtube.com`, `music.youtube.com` URL은 API 호출 전 `https://www.youtube.com/watch?v={id}` 형식으로 정규화한다.
 - 기타 `http/https` URL은 이번 확장 프로그램 MVP에서 지원하지 않는다.
 - 입력한 원본 URL은 기본적으로 Chrome storage에 저장하지 않는다.
 
@@ -276,7 +276,7 @@ Chrome 확장 프로그램은 현재 `POST /downloads`와 job 상태·파일 end
 - 지원 YouTube 탭에서 popup을 열면 원본이 자동 지정되어 무대에 썸네일·제목이 보인다. YouTube가 아닌 탭에서는 붙여넣기 칸이 보인다.
 - 원본 URL 입력이 비어 있으면 다운로드 액션이 비활성화된다.
 - 원본 URL 입력이 유효하지 않으면 다운로드 액션이 비활성화되고 URL 오류 상태를 보여준다.
-- 원본 URL 입력이 유효한 YouTube watch, youtu.be, Shorts URL이면 현재 탭 위치와 관계없이 다운로드 액션이 활성화된다.
+- 원본 URL 입력이 유효한 YouTube watch, youtu.be, Shorts, Live URL이면 현재 탭 위치와 관계없이 다운로드 액션이 활성화된다.
 - 제출 후 무대 단계가 `checking` → `queued` → `processing` → `done` → `idle`로 바뀌고, job 실패는 `failed`, 서버 연결 실패는 `unreachable`로 구분된다. 다른 영상의 job은 무대 단계를 바꾸지 않는다.
 - 파일명은 storage에 저장되지 않고 원본이 바뀌면 비워진다. 형식·품질은 저장된다.
 - 오디오·비디오 모드에서 `POST /downloads` body에 mode별 품질과 정규화한 source URL이 전달된다.

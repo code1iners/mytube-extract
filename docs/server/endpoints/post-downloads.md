@@ -7,7 +7,7 @@
 | field | required | value |
 | --- | --- | --- |
 | `type` | yes | `audio` or `video` |
-| `url` | yes | YouTube watch, Shorts, or `youtu.be` URL |
+| `url` | yes | YouTube watch, Shorts, Live, or `youtu.be` URL. Host는 `youtube.com`, `www.`, `m.`, `music.`을 받는다 |
 | `quality` | no | audio `128`/`192`/`320`, video `360`/`720`/`1080`; missing or legacy `default` becomes audio `320`, video `1080` |
 
 - success response:

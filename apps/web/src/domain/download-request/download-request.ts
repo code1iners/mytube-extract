@@ -124,6 +124,17 @@ export type ParsedDownloadResponse = z.infer<typeof downloadResponseSchema>;
 /** YouTube video ID 형식. */
 const YOUTUBE_VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/;
 
+/** 영상 주소를 받는 YouTube host 목록. */
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+]);
+
+/** 경로에 video ID가 들어가는 주소 형식. */
+const YOUTUBE_ID_PATH_PATTERN = /^\/(?:shorts|live)\//;
+
 /** 다운로드 요청 입력값 schema. */
 export const downloadDraftSchema = z.object({
   /** 사용자가 입력한 YouTube URL. */
@@ -239,12 +250,12 @@ function isSupportedYoutubeUrl(value: string) {
       );
     }
 
-    if (host === 'youtube.com' || host === 'www.youtube.com') {
+    if (YOUTUBE_HOSTS.has(host)) {
       if (url.pathname === '/watch') {
         return YOUTUBE_VIDEO_ID_PATTERN.test(url.searchParams.get('v') ?? '');
       }
 
-      if (url.pathname.startsWith('/shorts/')) {
+      if (YOUTUBE_ID_PATH_PATTERN.test(url.pathname)) {
         return YOUTUBE_VIDEO_ID_PATTERN.test(
           url.pathname.split('/').filter(Boolean)[1] ?? '',
         );

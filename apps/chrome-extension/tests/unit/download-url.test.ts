@@ -39,6 +39,14 @@ describe('download URL behavior', () => {
     );
   });
 
+  it.each([
+    'https://www.youtube.com/live/abc123_DEF0?si=share',
+    'https://m.youtube.com/watch?v=abc123_DEF0',
+    'https://music.youtube.com/watch?v=abc123_DEF0&si=share',
+  ])('normalizes %s to a www.youtube.com watch URL', (sourceUrl) => {
+    expect(normalizeSourceUrl(sourceUrl)).toBe('https://www.youtube.com/watch?v=abc123_DEF0');
+  });
+
   it('builds an audio download URL with optional query values', () => {
     expect(
       buildDownloadUrl({
