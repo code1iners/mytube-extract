@@ -86,23 +86,17 @@ Docker Compose 기반 API, worker, Cloudflare Tunnel 배포에서 확인된 이�
   - 문서의 package script 이름을 실제 `package.json`과 대조
   - 비추적 API logs 명령의 정상 종료 확인
 
----
+### 배포 가이드의 헬스체크 응답 예시가 실제 응답과 다름
 
-## 1. [낮음] 배포 가이드의 헬스체크 응답 예시가 실제 응답과 다름
-
-- 상태: 미해결
-- 대상 파일: [api-local-deployment.md:40](./api-local-deployment.md)
-- 판정: 명확한 결함 (문서 정합성)
-
-문서는 `/health` 성공 응답을 `{"status":"ok"}`로 안내하지만 실제 응답 계약은 `{"ok":true,"worker":{"available":boolean}}`이다. 문서 예시를 기준으로 `status`를 파싱하면 항상 실패한다.
-
-### 완료 조건
-
-- [ ] `api-local-deployment.md`의 성공 응답 예시가 `HealthResponse`와 일치
+- 상태: 해결
+- 해결 내용:
+  - `api-local-deployment.md`의 성공 응답 예시를 실제 계약인 `{"ok":true,"worker":{"available":true}}`로 바꿨다.
+- 회귀 검증:
+  - 예시와 `HealthResponse` 타입, 실제 `/health` 응답 대조
 
 ---
 
-## 2. [참고] 검증 스크립트가 컨테이너 미존재 시 포트 표시가 깨짐
+## 1. [참고] 검증 스크립트가 컨테이너 미존재 시 포트 표시가 깨짐
 
 - 상태: 미해결
 - 대상 파일: [verify-api-deployment.sh:18](../../scripts/verify-api-deployment.sh)
