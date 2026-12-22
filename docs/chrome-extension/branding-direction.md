@@ -1,6 +1,6 @@
 # Chrome 확장 프로그램 브랜딩 적용 규칙
 
-공통 브랜드 결정은 [MyTube Extract 브랜드 가이드라인](../brand-guidelines.md)을 기준으로 한다. 이 문서는 Chrome 확장 popup과 툴바 아이콘에만 적용되는 규칙을 둔다.
+공통 브랜드 결정은 [MyTube Extract Design System](../DESIGN.md)을 기준으로 한다. 이 문서는 Chrome 확장 popup과 툴바 아이콘에만 적용되는 규칙을 둔다.
 
 ## Popup
 
@@ -17,10 +17,10 @@ Popup은 글자를 최소화한 A안("무대")을 따른다. 화면 구조와 �
 
 ## 아이콘
 
-- 원본 자산은 `apps/chrome-extension/assets/icon-source.svg`다.
-- Chrome 툴바의 작은 크기에서도 픽셀 추출기 실루엣이 읽혀야 한다.
+- 원본 자산은 Web과 같은 `apps/web/public/mytube-extract-icon.svg`다. 빨간(`#e60012`) 둥근 사각형 위의 흰색 추출 화살표가 공식 아이콘이다.
+- Chrome 툴바의 작은 크기에서도 추출 화살표가 읽혀야 한다.
 - 출력 아이콘은 원본 SVG에서 생성하며, 별도의 유사 아이콘을 추가하지 않는다.
-- YouTube 로고, 공식 재생 버튼, 공식 색 조합을 직접 연상시키는 형태를 사용하지 않는다.
+- YouTube 로고와 혼동되지 않도록 재생 삼각형을 쓰지 않는다.
 
 ## 적용 범위
 

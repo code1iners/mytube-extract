@@ -1,4 +1,6 @@
-# MyTube Extract 브랜드 가이드라인
+# Deprecated: MyTube Extract 브랜드 가이드라인
+
+2026-12-23부터 이 문서는 기준이 아니다. 픽셀 아이콘, `LanaPixel` 폰트, 픽셀 콘솔 색을 전제로 하며 지금 제품과 다르다. 현재 기준은 [MyTube Extract Design System](../DESIGN.md)이다.
 
 ## 브랜드 배경과 목표
 
@@ -90,7 +92,7 @@ MyTube Extract는 픽셀 콘솔 UI를 공통 시각 언어로 사용한다.
 
 색은 장식이 아니라 상태를 구분하는 역할로 사용한다. violet·teal·amber·red를 같은 요소에 동시에 경쟁시키지 않는다.
 
-공통 color와 typography Foundation은 [MyTube Extract Design System](DESIGN.md)을 기준으로 한다. 기존 구현의 token은 문서의 목표 상태를 구현하기 전까지 유지한다.
+공통 color와 typography Foundation은 [MyTube Extract Design System](../DESIGN.md)을 기준으로 한다. 기존 구현의 token은 문서의 목표 상태를 구현하기 전까지 유지한다.
 
 ## 로고와 아이콘
 
