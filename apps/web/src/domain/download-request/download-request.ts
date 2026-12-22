@@ -237,7 +237,7 @@ export function isTerminalStatus(status: DownloadDisplayStatus) {
 }
 
 /** 지원 YouTube URL인지 확인한다. */
-function isSupportedYoutubeUrl(value: string) {
+export function isSupportedYoutubeUrl(value: string) {
   try {
     /** URL parser를 통과한 사용자 입력 URL. */
     const url = new URL(value);

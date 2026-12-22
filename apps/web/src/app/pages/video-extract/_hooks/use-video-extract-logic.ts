@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type ChangeEvent, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useSearchParams } from 'react-router';
 import {
   AUDIO_QUALITY_OPTIONS,
   type DownloadDraft,
@@ -32,6 +33,10 @@ import {
 } from '../../../utils/job-status-polling.util';
 import { setDownloadPreferences } from '../../../utils/request-preference.util';
 import { getVideoRequestDraft } from '../../../utils/request-draft.util';
+import {
+  findSharedSourceUrl,
+  hasSharedSource,
+} from '../../../utils/shared-source-url.util';
 import {
   getWorkerHealthSubmitReason,
 } from '../../../utils/worker-health-notice.util';
@@ -82,6 +87,8 @@ export function useVideoExtractLogic() {
     mode: 'onChange',
     resolver: zodResolver(downloadDraftSchema),
   });
+  /** 다른 앱이 공유한 주소를 담은 query. */
+  const [searchParams, setSearchParams] = useSearchParams();
   /** 추출 진행 중 route 이동 차단 상태를 갱신한다. */
   const { setHistoryDestination, setNavigationLocked } = useNavigation();
   /** 현재 form 입력값. */
@@ -234,6 +241,29 @@ export function useVideoExtractLogic() {
       );
     },
     [requestLifecycle.job],
+  );
+
+  useEffect(
+    function fillSharedSourceUrl() {
+      if (!hasSharedSource(searchParams)) {
+        return;
+      }
+
+      /** 공유받은 YouTube 주소. */
+      const sharedSourceUrl = findSharedSourceUrl(searchParams);
+
+      if (sharedSourceUrl) {
+        clearRequestError();
+        setValue('sourceUrl', sharedSourceUrl, {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
+
+      // 새로고침이나 방문 기록에 주소가 남지 않게 query를 지운다.
+      setSearchParams({}, { replace: true });
+    },
+    [searchParams],
   );
 
   useEffect(
