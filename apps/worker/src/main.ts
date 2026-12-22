@@ -54,6 +54,10 @@ import {
   type DownloadJobProcessorDependencies,
 } from './download-job-processor';
 import { downloadExtractionJob } from './download-job';
+import {
+  releaseClaimedJob,
+  type ClaimedJobReference,
+} from './claimed-job-release';
 import { saveExtractionProgress } from './extraction-progress-store';
 import { saveRequestTitleIfMissing } from './request-title-store';
 import { runVideoPreflight } from './video-preflight';
@@ -128,6 +132,9 @@ const CHILD_PROCESS_LOG_TAIL_CHARACTERS = 12_000;
 
 /** worker heartbeat timer. */
 let heartbeatTimer: NodeJS.Timeout | null = null;
+
+/** 지금 처리 중인 요청. 종료할 때 대기 상태로 돌려놓는다. */
+let activeJob: ClaimedJobReference | null = null;
 
 /** R2 S3 compatible client. */
 const r2Client = new S3Client({
@@ -279,16 +286,22 @@ async function main() {
     /** FIFO로 claim한 다음 worker job. */
     const claimedJob = await claimNextQueuedJob();
 
+    if (claimedJob) {
+      activeJob = { id: claimedJob.job.id, kind: claimedJob.kind };
+    }
+
     if (claimedJob?.kind === 'download') {
       await processDownloadJob(
         claimedJob.job,
         downloadJobProcessorDependencies,
       );
+      activeJob = null;
       continue;
     }
 
     if (claimedJob?.kind === 'subtitle') {
       await processSubtitleJob(claimedJob.job);
+      activeJob = null;
       continue;
     }
 
@@ -864,6 +877,14 @@ function sleep(ms: number) {
 async function shutdown() {
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
+  }
+
+  if (activeJob) {
+    try {
+      await releaseClaimedJob(prisma, activeJob);
+    } catch (error) {
+      console.error('Releasing the claimed job failed', error);
+    }
   }
 
   await prisma.$disconnect();
